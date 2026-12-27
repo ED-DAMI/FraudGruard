@@ -1,0 +1,47 @@
+# Keep the data directory scaffold, but not its contents.
+/data/*
+!/data/.gitkeep
+
+# Data files
+*.csv
+*.parquet
+
+# Secrets and Python artifacts
+.env
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Spark checkpoints
+checkpoint/
+checkpoints/
+**/checkpoint/
+**/checkpoints/
+
+# Logs and temporary files
+*.log
+*.tmp
+*.temp
+*.bak
+*~
+.#*
+.~lock.*
+
+# Talend temporary and workspace metadata
+.metadata/
+.recovery/
+.Java/
+
+# Power BI temporary/lock files (keep final .pbix files)
+~$*.pbix
+
+# IDE and operating system artifacts
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+script.sh
+
