@@ -11,6 +11,10 @@ dependencies = [
     "kagglehub>=1.0.4",
 ]
 
+[project.optional-dependencies]
+producer = ["confluent-kafka>=2.16.2,<3"]
+test = ["pytest>=8"]
+
 [project.scripts]
 fraudgruard = "fraudgruard:main"
 
