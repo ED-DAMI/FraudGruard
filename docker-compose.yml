@@ -66,7 +66,7 @@ services:
       - "${NAMENODE_RPC_PORT}:9000"
     volumes:
       - namenode_data:/hadoop/dfs/name
-      - ./data:/data:ro
+      - ./data:/input:ro
 
   datanode:
     <<: *hadoop

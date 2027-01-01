@@ -36,7 +36,7 @@ taille_hdfs=$(hdfs_ dfs -stat %b "$HDFS_CSV" 2>/dev/null | tr -d '\r' || true)
 NOUVEAU=0
 if [[ "$FORCE" == "--force" || "$taille_locale" != "$taille_hdfs" ]]; then
   hdfs_ dfs -mkdir -p /fraudguard/raw
-  hdfs_ dfs -put -f /data/paysim.csv "$HDFS_CSV"
+  hdfs_ dfs -put -f /input/paysim.csv "$HDFS_CSV"
   NOUVEAU=1
 else
   echo "  CSV déjà présent"
