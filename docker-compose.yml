@@ -1,0 +1,140 @@
+name: fraudguard
+
+x-hadoop: &hadoop
+  image: apache/hadoop:${HADOOP_VERSION}
+  user: root
+  environment: &hadoop-env
+    CORE-SITE.XML_fs.defaultFS: hdfs://namenode:9000
+    HDFS-SITE.XML_dfs.replication: "${HDFS_REPLICATION}"
+    HDFS-SITE.XML_dfs.permissions.enabled: "false"
+    HDFS-SITE.XML_dfs.namenode.name.dir: /hadoop/dfs/name
+    HDFS-SITE.XML_dfs.datanode.data.dir: /hadoop/dfs/data
+    HDFS-SITE.XML_dfs.client.use.datanode.hostname: "true"
+
+x-spark: &spark
+  image: fraudguard-spark:${SPARK_VERSION}
+  volumes:
+    - ./big-data:/opt/project/big-data
+    - ./data:/data:ro
+
+services:
+  kafka:
+    image: apache/kafka:${KAFKA_VERSION}
+    hostname: kafka
+    ports:
+      - "${KAFKA_PORT}:9092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENERS: INTERNAL://:29092,EXTERNAL://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://localhost:${KAFKA_PORT}
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --list"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+
+  kafka-init:
+    image: apache/kafka:${KAFKA_VERSION}
+    depends_on:
+      kafka:
+        condition: service_healthy
+    command: >
+      /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092
+      --create --if-not-exists --topic ${KAFKA_TOPIC}
+      --partitions ${KAFKA_PARTITIONS} --replication-factor 1
+
+  namenode:
+    <<: *hadoop
+    hostname: namenode
+    command: ["hdfs", "namenode"]
+    environment:
+      <<: *hadoop-env
+      ENSURE_NAMENODE_DIR: /hadoop/dfs/name/current
+    ports:
+      - "${NAMENODE_UI_PORT}:9870"
+      - "${NAMENODE_RPC_PORT}:9000"
+    volumes:
+      - namenode_data:/hadoop/dfs/name
+      - ./data:/input:ro
+
+  datanode:
+    <<: *hadoop
+    hostname: datanode
+    command: ["hdfs", "datanode"]
+    ports:
+      - "9864:9864"
+      - "9866:9866"
+    volumes:
+      - datanode_data:/hadoop/dfs/data
+    depends_on:
+      - namenode
+
+  spark-master:
+    <<: *spark
+    build:
+      dockerfile_inline: |
+        FROM apache/spark:${SPARK_VERSION}-python3
+        USER root
+        RUN pip install --no-cache-dir numpy==${NUMPY_VERSION}
+        USER spark
+    hostname: spark-master
+    command: /opt/spark/bin/spark-class org.apache.spark.deploy.master.Master
+    ports:
+      - "${SPARK_MASTER_UI_PORT}:8080"
+      - "${SPARK_MASTER_PORT}:7077"
+      - "${SPARK_APP_UI_PORT}:4040"
+
+  spark-worker:
+    <<: *spark
+    pull_policy: never
+    command: /opt/spark/bin/spark-class org.apache.spark.deploy.worker.Worker spark://spark-master:7077
+    environment:
+      SPARK_WORKER_CORES: ${SPARK_WORKER_CORES}
+      SPARK_WORKER_MEMORY: ${SPARK_WORKER_MEMORY}
+    ports:
+      - "${SPARK_WORKER_UI_PORT}:8081"
+    depends_on:
+      - spark-master
+
+  mongodb:
+    image: mongo:${MONGO_VERSION}
+    ports:
+      - "${MONGO_PORT}:27017"
+    volumes:
+      - mongo_data:/data/db
+
+  postgres:
+    image: postgres:${POSTGRES_VERSION}
+    container_name: fraudguard-dwh
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Definir POSTGRES_PASSWORD dans .env}
+    ports:
+      - "${POSTGRES_PORT}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./data-engineering/sql:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  kafka_data:
+  namenode_data:
+  datanode_data:
+  mongo_data:
+  postgres_data:
