@@ -11,7 +11,7 @@ The Phase 00.5 draft used transaction_id. Official GitHub issue #46 asks for id_
 - Kafka values use UTF-8 JSON. Consumers must use explicit schemas; schema inference is not part of this contract.
 - All event objects carry contract_version set to 0.2-draft. Unsupported versions are rejected or quarantined, never silently coerced.
 - Timestamps are RFC 3339 UTC strings ending in Z. Synthetic event time and actual wall-clock timestamps are distinct fields.
-- Monetary values are JSON strings parsed into an exact decimal type. Precision and scale remain unresolved pending file inspection.
+- Monetary values are JSON strings. T07 provisionally accepts exact values representable as Spark `DecimalType(38,18)` (at most 20 integral digits and 18 effective fractional digits) and rejects inputs that would need rounding. Confirm this range against the approved source and downstream storage before treating it as final.
 - id_transaction is stable for a source file and logical CSV data row.
 - isFraud is absent from all inference events, inference requests/responses, alerts and scored HDFS rows. It may exist only in an isolated offline label source if T01 is approved.
 - isFlaggedFraud is excluded from the initial inference contract.
@@ -22,7 +22,7 @@ The Phase 00.5 draft used transaction_id. Official GitHub issue #46 asks for id_
 
 **Purpose:** one PaySim source row represented as an inference-safe transaction event.
 
-### Approved fields
+### Fields in the current draft
 
 | Field | Draft type | Requirement and meaning |
 |---|---|---|
@@ -39,6 +39,8 @@ The Phase 00.5 draft used transaction_id. Official GitHub issue #46 asks for id_
 | amount | decimal string | Required; original amount. |
 | nameOrig | string | Required sender account identifier and proposed Kafka key. |
 | nameDest | string | Required destination account identifier. |
+
+T07 accepts the documented PaySim transaction names `CASH_IN`, `CASH_OUT`, `DEBIT`, `PAYMENT` and `TRANSFER`. The rule is input-domain validation only; it does not define fraud features or decisions.
 
 ### Pending and excluded fields
 
@@ -57,7 +59,7 @@ Compute the SHA-256 of the exact source file as dataset_fingerprint. Compute id_
 
 Prefix the resulting digest with ps1:. Exact duplicate payload rows at different source row numbers therefore keep distinct identities; replay of the same exact file reproduces the same identities.
 
-The required replay order is (step, source_row_number). The source row ordinal is captured before replay and is the stable tie-breaker. The current producer preflights the full source and rejects a decrease in step before creating a publisher. It does not silently stream an unsorted file and does not externally sort.
+The required replay order is (step, source_row_number). The source row ordinal is captured before replay and is the stable tie-breaker. The current producer copies the source into a temporary snapshot while hashing it, then preflights and publishes from that same snapshot. It rejects a decrease in step before creating a publisher and does not externally sort.
 
 ### Synthetic event-time mapping
 
@@ -77,15 +79,25 @@ The mapping identifier is step-1-at-anchor-v1. No sub-hour offsets are added. Wi
 | source_partition | integer or null | Kafka partition, when available. |
 | source_offset | integer or null | Kafka offset, when available. |
 | kafka_record_timestamp_utc | string or null | Kafka timestamp, not PaySim event time. |
-| id_transaction | string or null | Present only if safely parsed. |
-| error_code | string | Stable category: parse, required-field, type, prohibited-field or unsupported-version. |
-| error_detail | string | Bounded explanation; contains no label values. |
+| id_transaction | string or null | Present only if it matches the transaction ID format. |
+| source_contract_version | string or null | Event contract version, if safely recovered. |
+| error_code | string | First stable rejection reason, such as malformed_json, missing_required_field, invalid_amount, prohibited_field or unsupported_contract_version. |
+| error_detail | string | Bounded list of structured reason codes; contains no raw payload or label values. |
 | raw_value_sha256 | string | Digest of the original Kafka value for correlation. |
 | raw_value_bytes | integer | Original Kafka value length. |
-| sanitized_value | string or null | Retained only if safe. Never retain values for isFraud or isFlaggedFraud. |
+| sanitized_value | string or null | T07 writes null and retains no raw payload. |
+| diagnostic_context | string | Safe byte-count context only; the T07 implementation does not copy raw values into quarantine. |
 | quarantined_at_utc | string | Actual processing wall-clock time. |
 
-The quarantine is not a label store. If a malformed value cannot be safely redacted, retain its digest and source coordinates rather than the raw value.
+`contract_version` versions the quarantine record itself. `source_contract_version` records the incoming event version when it can be recovered. `quarantine_id` is `q1:` plus a SHA-256 digest of topic, partition and offset. The quarantine is not a label store. Raw payloads are not retained.
+
+## 2a. T07 validated Spark projection
+
+The Kafka source keeps key, value, topic, partition, offset, timestamp and timestampType transport fields. T07 parses the value with an explicit event schema and only exposes a valid row when strict raw-JSON validation and typed parsing both succeed. The valid projection retains all draft event fields and adds `kafka_topic`, `kafka_partition`, `kafka_offset`, `kafka_record_timestamp_utc`, `kafka_timestamp_type`, `kafka_key` and `processed_at_utc`. `amount` is cast to `DecimalType(38,18)` only after proving that no non-zero digits would be rounded.
+
+Malformed JSON, duplicate JSON keys, missing fields, wrong JSON types, unsupported versions, invalid deterministic IDs or source metadata, unsupported transaction types, invalid amounts, missing accounts, sender-key mismatch, invalid timestamps, event-time mapping mismatch, forbidden fields and unexpected fields are rejected. The parser checks field names before `from_json`, so Spark projection cannot silently drop an unknown or forbidden field. No rejected value enters the validated inference stream.
+
+The configured event-time anchor is optional. If supplied, every event must carry the exact synthetic mapping expected from that anchor and `step`. If absent, T07 still validates UTC syntax and mapping identifiers for populated synthetic-time fields, but it cannot independently verify the chosen anchor. Processing time, producer send time, Kafka timestamp and synthetic event time remain separate.
 
 ## 3. MLlib inference request and response — 0.2-draft
 

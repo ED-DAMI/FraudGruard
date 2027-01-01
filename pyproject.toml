@@ -14,6 +14,9 @@ dependencies = [
 [project.optional-dependencies]
 producer = ["confluent-kafka>=2.16.2,<3"]
 test = ["pytest>=8"]
+streaming = [
+    "pyspark==4.3.0",
+]
 
 [project.scripts]
 fraudgruard = "fraudgruard:main"

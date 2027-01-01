@@ -49,7 +49,7 @@ The CSV producer reads source rows but emits only the inference contract. If T01
 
 ## Processing boundaries
 
-1. **Source and replay:** assign a stable row ordinal while parsing the CSV. Compute the source fingerprint once per exact file. Sort records by `(step, source_row_number)` before publishing. Replay speed changes wall-clock pacing only and never changes the source ID or order.
+1. **Source and replay:** assign a stable row ordinal while parsing the CSV. Compute the source fingerprint once over a byte-for-byte snapshot. Preflight the source in `(step, source_row_number)` order and reject any decrease before publishing; no external sort is performed. Replay speed changes wall-clock pacing only and never changes the source ID or order.
 2. **Kafka:** use the sender account (`nameOrig`) as the proposed message key so events for one sender route to one partition. This proposal depends on the burst rule being defined over outgoing sender activity. Kafka ordering does not establish a real-world timestamp.
 3. **Spark ingestion:** read Kafka's transport fields explicitly and parse the value with the versioned business schema. Reject malformed payloads, missing required values, invalid types and unsupported contract versions. Route rejects separately and do not score them.
 4. **Rules and inference:** pass a label-free, pre-transaction projection to both consumers. Rule definitions and model features are independently versioned. A missing or incompatible model contract must not silently produce a fabricated score.
@@ -72,3 +72,9 @@ The producer's explicit mapping convention defines the configured UTC anchor as 
 ## Failure handling
 
 Invalid input is isolated with a machine-readable rejection reason. Sink failures must not cause successful source offsets to be treated as safely persisted; the implementation must define batch commit ordering and prove it with restart tests. Metrics distinguish parse, rule/model, and sink stages. No component should silently discard an event or interpret a missing score as zero.
+
+## Phase 02 T07 implementation status
+
+The feature branch has a modular consumer under big-data/streaming. It applies the 0.2-draft event schema, validates raw JSON fields before projection, verifies deterministic IDs and sender keys, converts amount to DecimalType(38,18), and separates valid and sanitized quarantine records with distinct checkpoint paths. Python-level validation and producer contract checks pass. The latest Spark metadata-routing test fails during quarantine collection when a Windows Python worker connection is aborted; the restart test fails before query startup because HADOOP_HOME and hadoop.home.dir are unset. Both tests remain unchanged for Linux execution. Latest upstream selects Spark 3.5.5 while this branch still has provisional Spark 4.3.0/Scala 2.13 dependencies, and the uv.lock merge preview conflicts. Kafka ingestion, checkpoint recovery and team runtime alignment remain pending.
+
+The job supports console output for development and separately configured JSON destinations. No HDFS, MongoDB or broker endpoint is embedded. Local Spark validation/routing and Python-worker execution pass. The retained local restart test fails before query startup because Windows has neither `HADOOP_HOME` nor `hadoop.home.dir` configured; it remains to run in Mohamed's supported Docker/Linux runtime. Kafka consumption, durable checkpoint recovery and the deployed connector/runtime remain pending the T04 infrastructure handoff and T07 integration review.

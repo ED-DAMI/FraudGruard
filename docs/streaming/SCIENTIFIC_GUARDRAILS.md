@@ -9,6 +9,8 @@
 3. `isFlaggedFraud` is excluded from the initial inference contract. It is a source-provided flag and is not silently promoted to a feature or rule input.
 4. Quarantine records must not persist values of either fraud flag. If a prohibited field appears in a malformed Kafka value, retain its digest and source coordinates, not its value.
 
+The T07 parser rejects `isFraud`, `isFlaggedFraud`, both post-transaction balance fields and both unvalidated previous-balance fields before the valid inference projection is created. It also rejects any unrecognized event key rather than allowing Spark's explicit struct projection to discard it. Quarantine output stores only rejection codes, Kafka coordinates, payload digest/size and safe diagnostic context.
+
 ## Feature and rule timing
 
 - The initial design is pre-transaction. Exclude `newbalanceOrig` and `newbalanceDest` from inference and rules because they describe post-transaction state and may reveal outcomes in this simulated dataset.
