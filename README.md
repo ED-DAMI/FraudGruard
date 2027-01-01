@@ -13,8 +13,12 @@ Une banque mobile veut détecter les fraudes au moment où elles se produisent (
 | À compléter | Kafka, Spark Streaming | |
 | À compléter | Spark MLlib, évaluation | |
 | À compléter | Entrepôt, Talend, Power BI | |
-
-Chaque membre doit pouvoir expliquer tout le projet.
+| Mohamed Ed-dami | Infrastructure Docker, HDFS | [ED-DAMI](https://github.com/ED-DAMI) |
+| Israe Yaaya | Kafka, Spark Streaming | [Uranus-rae](https://github.com/Uranus-rae) |
+| Walid Kajdal | Spark MLlib, évaluation | [walidKajdal](https://github.com/walidKajdal) |
+| Asmae Boukdir | Entrepôt, Talend, Power BI | [Asmae106](https://github.com/Asmae106) |
+ 
+ Chaque membre doit pouvoir expliquer tout le projet.
 
 ## 2. Architecture
 
@@ -42,8 +46,11 @@ PostgreSQL (Docker) remplace MySQL (XAMPP). *Validation de l'enseignante : en at
 
 `isFraud` sert à évaluer les résultats. Son usage comme étiquette d'entraînement est à confirmer avec l'enseignante.
 
-Le CSV n'est pas versionné : le placer dans `data/` (ajouté au `.gitignore`).
+Le CSV n'est pas versionné (`data/` est ignoré par Git). Pour le télécharger dans `data/paysim.csv` avec [uv](https://docs.astral.sh/uv/) :
 
+```bash
+uv run dowload.py
+```
 ## 4. Structure du dépôt
 
 ```text
@@ -67,12 +74,12 @@ fraudguard/
 Prérequis : Docker, Docker Compose, Git, Talend Open Studio, Power BI Desktop.
 
 ```bash
-git clone <url-du-depot>
-cd fraudguard
+git clone https://github.com/ED-DAMI/FraudGruard.git
+cd FraudGruard
 docker compose up -d
 ```
 
-À ce stade, seul PostgreSQL est configuré. Kafka, HDFS, Spark et MongoDB restent à ajouter.
+À ce stade, `docker-compose.yml` est vide : PostgreSQL, Kafka, HDFS, Spark et MongoDB restent à ajouter.
 
 Étapes prévues : chargement dans HDFS, conversion Parquet, entraînement, streaming, producteur, jobs Talend, actualisation Power BI.
 
