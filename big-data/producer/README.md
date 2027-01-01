@@ -59,7 +59,7 @@ The expected source header is exactly:
 
 The reader validates the full header and record width, then requires step, type, amount, nameOrig and nameDest. Labels and balance columns are not used to construct an inference event. The source row number is the 1-based logical CSV data-row ordinal after the header and before replay.
 
-The producer makes a byte-for-byte temporary snapshot while computing the SHA-256 fingerprint, then validates and publishes from that same snapshot. This prevents IDs and payloads from diverging if the original file changes after preflight. It uses O(1) row memory and temporary disk space proportional to the source size; it does not externally sort. The snapshot is removed when the run exits. A source that changes while the snapshot is copied is rejected. An input whose step decreases is rejected before a publisher is created, so the producer does not silently emit out of order.
+The producer makes a byte-for-byte temporary snapshot while computing the SHA-256 fingerprint, then validates and publishes from that same snapshot. This prevents IDs and payloads from diverging if the original file changes after preflight. Copying uses 1 MiB chunks and row-at-a-time CSV processing; temporary disk use is proportional to source size and no external sort is performed. `FRAUDGUARD_PRODUCER_TEMP` selects a dedicated snapshot directory when configured; otherwise the OS temporary directory is used. Cleanup runs after normal completion and failures. A source that changes while the snapshot is copied is rejected. An input whose step decreases is rejected before a publisher is created, so the producer does not silently emit out of order.
 
 ## Transaction identity
 

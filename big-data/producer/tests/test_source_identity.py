@@ -103,3 +103,50 @@ def test_source_snapshot_is_removed_after_use(sample_csv):
         assert snapshot.fingerprint.startswith("sha256:")
     assert snapshot_path is not None
     assert not snapshot_path.exists()
+
+def test_snapshot_is_removed_if_copy_fails_after_temp_file_creation(sample_csv, monkeypatch):
+    import producer.source as source_module
+
+    original_factory = source_module.tempfile.NamedTemporaryFile
+    created_paths = []
+
+    class FailingWriter:
+        def __init__(self, handle):
+            self.handle = handle
+            self.name = handle.name
+            created_paths.append(Path(handle.name))
+
+        def __enter__(self):
+            self.handle.__enter__()
+            return self
+
+        def __exit__(self, exc_type, exc, traceback):
+            return self.handle.__exit__(exc_type, exc, traceback)
+
+        def write(self, value):
+            raise OSError("synthetic snapshot write failure")
+
+        def flush(self):
+            return self.handle.flush()
+
+    monkeypatch.setattr(
+        source_module.tempfile,
+        "NamedTemporaryFile",
+        lambda **kwargs: FailingWriter(original_factory(**kwargs)),
+    )
+    from producer.source import snapshot_source
+
+    with pytest.raises(SourceValidationError, match="cannot create or read source snapshot"):
+        with snapshot_source(Path(sample_csv)):
+            raise AssertionError("snapshot creation must fail before yielding")
+    assert len(created_paths) == 1
+    assert not created_paths[0].exists()
+
+
+def test_snapshot_uses_configured_producer_temp_directory(sample_csv, tmp_path, monkeypatch):
+    from producer.source import snapshot_source
+
+    monkeypatch.setenv("FRAUDGUARD_PRODUCER_TEMP", str(tmp_path))
+    with snapshot_source(Path(sample_csv)) as snapshot:
+        assert snapshot.path.parent == tmp_path
+    assert not snapshot.path.exists()

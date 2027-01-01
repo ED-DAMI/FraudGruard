@@ -1,5 +1,6 @@
 import csv
 import hashlib
+import os
 import tempfile
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -70,36 +71,48 @@ def snapshot_source(path: Path) -> Iterator[SourceSnapshot]:
     signature_before = _signature(path)
     temporary_path: Path | None = None
     digest = hashlib.sha256()
+    active_error: BaseException | None = None
     try:
-        with path.open("rb") as source:
-            with tempfile.NamedTemporaryFile(
-                prefix="fraudguard-paysim-", suffix=".csv", delete=False
-            ) as snapshot:
-                temporary_path = Path(snapshot.name)
-                while chunk := source.read(1024 * 1024):
-                    digest.update(chunk)
-                    snapshot.write(chunk)
-                snapshot.flush()
-        if _signature(path) != signature_before:
+        try:
+            with path.open("rb") as source:
+                with tempfile.NamedTemporaryFile(
+                    prefix="fraudguard-paysim-",
+                    suffix=".csv",
+                    delete=False,
+                    dir=os.environ.get("FRAUDGUARD_PRODUCER_TEMP") or None,
+                ) as snapshot:
+                    temporary_path = Path(snapshot.name)
+                    while chunk := source.read(1024 * 1024):
+                        digest.update(chunk)
+                        snapshot.write(chunk)
+                    snapshot.flush()
+            if _signature(path) != signature_before:
+                raise SourceValidationError(
+                    "source file changed while its replay snapshot was being created"
+                )
+        except OSError as exc:
             raise SourceValidationError(
-                "source file changed while its replay snapshot was being created"
-            )
-    except OSError as exc:
-        raise SourceValidationError(f"cannot create or read source snapshot: {exc}") from exc
+                f"cannot create or read source snapshot: {exc}"
+            ) from exc
 
-    try:
         yield SourceSnapshot(
             path=temporary_path,
             fingerprint=f"sha256:{digest.hexdigest()}",
         )
+    except BaseException as exc:
+        active_error = exc
+        raise
     finally:
         if temporary_path is not None:
             try:
                 temporary_path.unlink(missing_ok=True)
             except OSError as exc:
-                raise SourceValidationError(
+                cleanup_error = SourceValidationError(
                     f"could not remove temporary source snapshot: {exc}"
-                ) from exc
+                )
+                if active_error is None:
+                    raise cleanup_error from exc
+                active_error.add_note(str(cleanup_error))
 
 
 def iter_source_rows(path: Path) -> Iterator[SourceRow]:
