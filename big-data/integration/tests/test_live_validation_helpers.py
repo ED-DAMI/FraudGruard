@@ -12,6 +12,7 @@ from integration.run_live_validation import (
     unique_offsets,
     validate_delivery_summary,
     validate_replay_batches,
+    validate_container_python_version,
     _validate_pytest_result,
     _synthetic_source,
     VALID_HEADER,
@@ -126,3 +127,10 @@ def test_pytest_gate_rejects_nonzero_skip_count():
     summary = "================ 10 passed, 0 failed, 1 skipped in 0.34s ================"
     with pytest.raises(IntegrationError, match="did not pass cleanly"):
         _validate_pytest_result("Spark", 0, summary)
+def test_container_python_runtime_accepts_project_target():
+    validate_container_python_version("3.11.7", "spark-master")
+
+
+def test_container_python_runtime_rejects_python_38_before_topic_creation():
+    with pytest.raises(IntegrationError, match="runtime target is 3.11.x"):
+        validate_container_python_version("3.8.18", "spark-master")

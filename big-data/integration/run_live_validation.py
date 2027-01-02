@@ -18,6 +18,7 @@ TOPIC_PREFIX = "fraudguard-it"
 EVENT_TIME_ANCHOR = "2025-01-01T00:00:00Z"
 EXPECTED_SPARK_VERSION = "3.5.5"
 EXPECTED_SCALA_BINARY = "2.12"
+EXPECTED_PYTHON_MINOR = (3, 11)
 VALID_HEADER = (
     "step,type,amount,nameOrig,oldbalanceOrg,newbalanceOrig,nameDest,oldbalanceDest,"
     "newbalanceDest,isFraud,isFlaggedFraud\n"
@@ -231,6 +232,16 @@ def _run_container_command(compose: Compose, service: str, command: list[str], *
     )
     return result.stdout
 
+def validate_container_python_version(version: str, service: str) -> None:
+    try:
+        minor = tuple(int(part) for part in version.split(".")[:2])
+    except (AttributeError, ValueError) as exc:
+        raise IntegrationError(f"could not parse Python version for {service}: {version!r}") from exc
+    if minor != EXPECTED_PYTHON_MINOR:
+        raise IntegrationError(
+            f"{service} reports Python {version}; project runtime target is 3.11.x"
+        )
+
 def _runtime_versions(compose: Compose, config: RuntimeConfig) -> dict[str, Any]:
     versions: dict[str, Any] = {}
     for label, service in (("spark_master", config.spark_service),
@@ -259,6 +270,7 @@ def _runtime_versions(compose: Compose, config: RuntimeConfig) -> dict[str, Any]
             "python": python_match.group(1),
             "java_major": int(java_match.group(1)),
         }
+        validate_container_python_version(versions[label]["python"], service)
         if versions[label]["spark"] != EXPECTED_SPARK_VERSION:
             raise IntegrationError(f"{service} reports Spark {versions[label]['spark']}, expected {EXPECTED_SPARK_VERSION}")
         if not versions[label]["scala"].startswith(EXPECTED_SCALA_BINARY + "."):
@@ -310,6 +322,8 @@ def _runtime_probe(compose: Compose, config: RuntimeConfig) -> dict[str, Any]:
     if not result["worker_python"]:
         raise IntegrationError("Spark runtime probe did not execute a Python worker")
     driver_minor = ".".join(result["driver_python"].split(".")[:2])
+    if driver_minor != "3.11":
+        raise IntegrationError(f"Spark driver Python is {driver_minor}; expected 3.11.x")
     if any(".".join(item["version"].split(".")[:2]) != driver_minor
            for item in result["worker_python"]):
         raise IntegrationError("Spark driver and Python worker minor versions differ")

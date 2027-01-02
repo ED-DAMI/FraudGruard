@@ -66,7 +66,7 @@ Spark deduplication and window counts use state stores. Watermarks expire old de
 
 The retained Spark 3.5.5 tests cover exact Decimal behavior, reference agreement on on-time synthetic events, sender/window boundaries, duplicate IDs, a late event still within watermark, multi-batch window finalization, state removal and same-checkpoint restart. They have not been executed because the available local environment is PySpark 4.3.0 and the approved 3.5.5 runtime remains unavailable. Local reference/configuration tests are separate and do not validate the Spark runtime.
 
-Remaining approvals: Walid's #43 report/thresholds and balance semantics; Mohamed's actual Spark 3.5.5 image/runtime compatibility and durable checkpoint placement; team decision on production R02 window/count/watermark values and whether late records should be separately reported.
+Remaining approvals: Walid's #43 report/thresholds and balance semantics; Mohamed's Python 3.11 alignment for the Spark 3.5.5 driver and workers, Java/Scala runtime compatibility, and durable checkpoint placement; team decision on production R02 window/count/watermark values and whether late records should be separately reported.
 R02 validates both `event_time_kind` and `event_time_mapping_id` against the configured step-1 UTC anchor. The Spark deduplicator keys only on `id_transaction`; it suppresses repeats but does not compare the repeated payload to detect a conflicting sender or step. The T06 identity contract is expected to reproduce those source fields for a repeated ID. A conflict audit would require another bounded stateful stage and is not claimed here.
 
 ## Confirmed resource envelope and runtime checks

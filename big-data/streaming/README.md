@@ -6,7 +6,7 @@ T07 consumer for Kafka topic `transactions`. It parses the producer's `0.2-draft
 
 [Issue #47 â€” [T07] Lire le flux avec Spark Streaming](https://github.com/ED-DAMI/FraudGruard/issues/47) is OPEN, assigned to Israe Yaaya, high priority, effort 2/3, and depends on #46.
 
-Requirements: read Kafka with an explicit schema, define a checkpoint, and isolate invalid messages. Acceptance: resume after a stop and keep running when a malformed message arrives. The implementation is present, but live Kafka behavior and checkpoint recovery in the approved team runtime remain pending. T06 live Kafka validation is a separate pending check because Mohamed's T04 issue #44 is not complete.
+Requirements: read Kafka with an explicit schema, define a checkpoint, and isolate invalid messages. The repository requires Python >=3.11; both Spark driver and workers must use Python 3.11.x. Acceptance: resume after a stop and keep running when a malformed message arrives. The implementation is present, but live Kafka behavior and checkpoint recovery in the approved team runtime remain pending. T06 live Kafka validation is a separate pending check because Mohamed's T04 issue #44 is not complete.
 
 ## Runtime and installation
 
