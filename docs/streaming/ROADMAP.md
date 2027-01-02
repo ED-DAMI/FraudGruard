@@ -73,18 +73,18 @@ The current producer rejects malformed or unsorted sources before creating a pub
 - [ ] Verify malformed Kafka messages do not terminate either live query.
 - [ ] Verify Kafka source metadata and configured offsets against Mohamed's broker.
 
-## Phase 03 - T08 fraud rules and event-time state (not started)
+## Phase 03A - T08 independent reference rules (in progress; not accepted)
 
-Official [issue #48](https://github.com/ED-DAMI/FraudGruard/issues/48) is OPEN, assigned to Israe, and depends on #43 (Walid's PaySim exploration) and #47 (Spark ingestion), both OPEN. It requires: emptied-account detection where amount equals the entire pre-transaction balance; a burst rule using a time window and watermark; an abnormal-amount threshold by transaction type; and configurable thresholds. Acceptance requires a boolean from each rule and positive/negative tests for each.
+Official [issue #48](https://github.com/ED-DAMI/FraudGruard/issues/48) is OPEN. It requires boolean results and positive/negative tests for emptied-account, burst and per-type abnormal-amount rules. It depends on #43 and #47. Issue #43 is CLOSED, but its body requirements remain unchecked and no exploration report is present in this repository; #47 remains OPEN with runtime validation pending.
 
-Preparation only; implementation waits for these contracts:
+Added pure-Python, synthetic-only reference implementations under big-data/streaming/rules with deterministic versioned results. This is independent preparation; it does not complete T08 or connect rules to the live Spark queries.
 
-- Walid's #43 report must validate previous-balance meaning/availability, sender burst relevance and justified type-specific thresholds. Previous balances stay out of live events until approved.
-- Burst scope is provisionally sender activity because the Kafka key is `nameOrig`; confirm sender-only versus both transaction sides, window width, watermark delay and late-event behavior.
-- PaySim `step` is simulated-hour resolution. Any event-time mapping stays synthetic at hour boundaries; do not infer sub-hour arrival order.
-- Synthetic unit fixtures can exercise rule interfaces, configurable test values, boolean/explainable outputs, and positive/negative cases. They cannot establish production thresholds or approve a balance feature.
-- Define `id_transaction` deduplication and the retention/watermark interaction before burst counts are considered replay-safe. Duplicate source rows with distinct row numbers remain distinct IDs.
-- Agree the rule result fields and missing-input semantics with T12/MongoDB/HDFS consumers before publishing them.
+- Previous-balance semantics and inference availability remain unresolved; no balance was added to the Kafka contract. R01 accepts an explicit synthetic pre-transaction balance and returns unavailable when it is missing or invalid.
+- R02 uses provisional sender scope and integer PaySim step windows; late-event policy and config are explicit. The reference deduplicates IDs but keeps unbounded state. Spark watermark/state-store behavior and duplicate retention remain unverified.
+- PaySim step is simulated-hour resolution. The reference uses whole-step tumbling windows and does not invent sub-hour timestamps.
+- R03 threshold fixtures are labelled synthetic-only. There are no production threshold values. The reference tests cover positive/negative boolean decisions and explicit unavailable outcomes.
+- A future Spark implementation must deduplicate transaction IDs before counting and agree state retention with watermark delay; replay after state eviction may be counted again.
+- Rule results propose rule ID/version, availability, nullable boolean match, reason code and deterministic evidence. Confirm unavailable-result behavior against the issue boolean criterion before production use.
 
 ## Phase 04 — T12 MLlib integration and scored persistence
 

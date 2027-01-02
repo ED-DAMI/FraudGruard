@@ -132,4 +132,4 @@ Latest complete Windows run before runtime alignment, using PySpark 4.3.0 and Ja
 - [ ] Verify broker source schema, offsets and Kafka connector against T04.
 - [ ] Confirm the provisional decimal range and two-query topology with the team.
 
-Strict raw-JSON validation currently uses a Python UDF, so it adds per-message Python-worker overhead; measure this in the later performance task. No T08 rules/windows or T12 MLlib/scoring/persistence are included. No real Kafka integration or full PaySim dataset was used.
+T08 Phase 03A pure-Python reference rules are documented in docs/streaming/T08_RULES.md and implemented under streaming.rules. They are synthetic-only and are not wired into Spark. No production balance input or threshold is configured. Strict raw-JSON validation uses a Python UDF, so it adds per-message worker overhead; measure this later. T12 is not started.
