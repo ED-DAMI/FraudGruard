@@ -6,7 +6,7 @@ T07 consumer for Kafka topic `transactions`. It parses the producer's `0.2-draft
 
 [Issue #47 â€” [T07] Lire le flux avec Spark Streaming](https://github.com/ED-DAMI/FraudGruard/issues/47) is OPEN, assigned to Israe Yaaya, high priority, effort 2/3, and depends on #46.
 
-Requirements: read Kafka with an explicit schema, define a checkpoint, and isolate invalid messages. Acceptance: resume after a stop and keep running when a malformed message arrives. The implementation is present, but live Kafka behavior and checkpoint recovery in the approved team runtime remain pending. T06 live Kafka validation is a separate pending check because Mohamed's T04 issue #44 is not complete.
+Requirements: read Kafka with an explicit schema, define a checkpoint, and isolate invalid messages. The repository requires Python >=3.11; both Spark driver and workers must use Python 3.11.x. Acceptance: resume after a stop and keep running when a malformed message arrives. The implementation is present, but live Kafka behavior and checkpoint recovery in the approved team runtime remain pending. T06 live Kafka validation is a separate pending check because Mohamed's T04 issue #44 is not complete.
 
 ## Runtime and installation
 
@@ -37,10 +37,14 @@ uv sync --extra streaming --extra test
 
 Use project-scoped storage environment variables before syncing or running tests. Keep the venv, uv/pip caches, temporary files, Spark local files, Ivy/Maven caches, local checkpoints, synthetic outputs and PaySim directory on the approved development drive. `FRAUDGUARD_SPARK_LOCAL_DIR` and `FRAUDGUARD_IVY_CACHE` are applied by the Spark session setup. Do not set `HADOOP_HOME` until a trusted compatible Windows Hadoop runtime is available.
 
+## Integration handover
+
+Live Kafka and Spark integration steps are in [`INTEGRATION_RUNBOOK.md`](../../docs/streaming/INTEGRATION_RUNBOOK.md). The runner uses existing services only and requires explicit `--execute-live` before it creates a uniquely named synthetic test topic.
+
 ## Architecture and files
 
 - `config.py`: broker/topic, offset, trigger, output, checkpoint and optional event-time anchor validation.
-- `session.py`: Spark session with UTC SQL time zone and the active Python interpreter for workers.
+- `session.py`: Spark session with UTC SQL time zone, active Python interpreter for workers, and optional `FRAUDGUARD_SPARK_MASTER` selection.
 - `kafka_source.py`: Kafka subscription and transport schema check.
 - `schema.py`: explicit `0.2-draft` event, Kafka transport, validation-result and quarantine schemas.
 - `validation.py`: strict UTF-8/JSON validation, field allowlist, identity/key checks, exact decimal checks, parsing and route split.
