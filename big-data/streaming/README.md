@@ -10,7 +10,7 @@ Requirements: read Kafka with an explicit schema, define a checkpoint, and isola
 
 ## Runtime and installation
 
-The optional streaming extra currently pins a provisional local PySpark 4.3.0 build and connector org.apache.spark:spark-sql-kafka-0-10_2.13:4.3.0. Latest upstream origin/main configures the team image as Spark 3.5.5, whose documented connector is _2.12:3.5.5; these runtimes are incompatible. The feature dependency and upstream uv.lock also conflict, so dependency alignment and lock regeneration need review before live use. Local Python 3.11.7 and Java 21.0.2 fit the provisional Spark 4.3.0 runtime, but do not establish team compatibility. See [Spark 3.5.5](https://spark.apache.org/docs/3.5.5/) and its [Kafka connector guide](https://spark.apache.org/docs/3.5.5/structured-streaming-kafka-integration.html).
+The streaming extra is aligned to PySpark 3.5.5 and connector org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.5, matching the upstream Spark version and Scala 2.12 connector coordinate. Upstream builds from apache/spark:3.5.5-python3 and adds NumPy 1.24.4. Spark 3.5.5 supports Python 3.8+ and Java 8/11/17; its default Python Docker tag does not identify the Python minor in Compose. The exact image Python and Java versions remain unverified because Docker Hub access is blocked. Do not run the host Spark tests with its existing Java 21. The regenerated uv.lock preserves the upstream project dependencies and the producer, test and streaming extras.
 
 From the repository root:
 
@@ -119,14 +119,14 @@ uv run --extra streaming python -m streaming --help
 uv lock --check
 ```
 
-Latest complete D: run: **87 passed, 2 failed, 0 skipped, 0 errors**, with 2 non-fatal Arrow fallback warnings. The metadata-routing Spark test reached valid output but its quarantine collect intermittently failed when the Python worker connection was aborted by Windows. The retained rate-source restart test separately fails before query startup because this host has neither HADOOP_HOME nor hadoop.home.dir. Both tests and assertions remain intact. These failures leave local Spark worker and checkpoint behavior unverified; no Kafka source was used.
+Latest complete Windows run before runtime alignment, using PySpark 4.3.0 and Java 21: **87 passed, 2 failed, 0 skipped, 0 errors**, with 2 non-fatal Arrow fallback warnings. This is not evidence for the aligned Spark 3.5.5 runtime. The failures were a Windows Python-worker socket abort during quarantine collection and a checkpoint startup error because HADOOP_HOME and hadoop.home.dir were unset. The Docker registry connection timed out before the 3.5.5 image could be pulled, so a post-alignment full-suite result is pending.
 
 ## Known limitations and acceptance status
 
 - [x] Explicit versioned schema and strict validation.
 - [x] Separate valid and quarantine routes with configurable query-specific checkpoints.
 - [x] Quarantine avoids raw payload and forbidden values.
-- [ ] Complete Spark validation/routing execution against synthetic T06-built events; latest Windows run failed during quarantine collection with a Python worker connection abort.
+- [ ] Run the complete suite under the aligned Spark 3.5.5 image; the registry pull is blocked by direct TLS connection timeouts.
 - [ ] Prove restart recovery in Mohamed's approved runtime.
 - [ ] Prove a malformed Kafka message does not stop the live job.
 - [ ] Verify broker source schema, offsets and Kafka connector against T04.

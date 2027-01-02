@@ -49,7 +49,7 @@ The current producer rejects malformed or unsorted sources before creating a pub
 ### Verified implementation
 
 - Added modular configuration, Spark session setup, Kafka source, event schema, validation, routing, runner and CLI under `big-data/streaming/`.
-- The feature currently pins provisional PySpark 4.3.0 and connector org.apache.spark:spark-sql-kafka-0-10_2.13:4.3.0. Latest upstream origin/main sets the team image to Spark 3.5.5; the official 3.5.5 connector is _2.12:3.5.5. The versions and Scala binary lines do not match, and uv.lock has a merge conflict. Resolve the team runtime contract and regenerate the lock before live use. Local Python 3.11.7 and Java 21.0.2 match the provisional 4.3 environment only.
+- The feature is aligned to PySpark 3.5.5 and the matching connector org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.5. The merged upstream Compose builds from apache/spark:3.5.5-python3 and adds NumPy 1.24.4. The image tag does not pin a Python minor. Spark 3.5.5 supports Java 8/11/17 and Python 3.8+; the actual local image is not available yet. The uv.lock conflict was resolved by regenerating from the merged pyproject.toml, retaining base, producer, test and streaming dependencies.
 - Strict validation checks JSON syntax, duplicate keys, exact field allowlist, producer contract version, deterministic ID/fingerprint/row consistency, sender Kafka key, PaySim type, step, UTC fields, configured synthetic mapping, account IDs and exact decimal bounds.
 - The amount conversion is `DecimalType(38,18)` and rejects values that require rounding or exceed its precision. This range remains provisional pending source and downstream review.
 - Invalid messages are isolated with safe structured reason codes, source topic/partition/offset/timestamp, payload SHA-256 and size. Raw payload values and fraud labels are not copied into quarantine.
@@ -58,17 +58,17 @@ The current producer rejects malformed or unsorted sources before creating a pub
 
 ### Verification and pending acceptance
 
-- Latest complete D: run: **87 passed, 2 failed, 0 skipped, 0 errors**, with 2 non-fatal Arrow fallback warnings; producer-only reports **33 passed**. uv lock --check passes on the feature tree.
-- Unit validation and producer-to-Spark contract checks pass. In the latest local Spark run, the metadata-routing test failed during quarantine collection after the Python worker connection was aborted by Windows. The retained restart test failed before query startup because HADOOP_HOME and hadoop.home.dir are unset. Its separate checkpoint, restart, progress and output-offset assertions remain intact and unverified.
+- The last complete Windows run before runtime alignment (PySpark 4.3.0/Java 21) was **87 passed, 2 failed, 0 skipped, 0 errors**, with 2 Arrow fallback warnings. This does not validate the aligned runtime. The metadata-routing test had a Windows Python-worker socket abort and the checkpoint test failed before startup due to missing Windows Hadoop configuration. The aligned full suite is blocked until the official images can be pulled.
+- The lockfile resolves 25 packages and uv lock --check passes. The D: virtualenv sync failed on a direct package-index timeout for the pandas wheel; it did not install a new dependency set.
 - Producer snapshots fingerprint, preflight and publish the same bytes, use a dedicated D: temp path when configured, and clean up after copy/publish failures.
-- Docker Desktop was started, but its selected desktop-linux API returns HTTP 500 Internal Server Error; containers and images could not be inspected. The actual Docker data VHDX is on D:. Ubuntu WSL is on C: and was not used for installs. No additional Linux/Hadoop installation was made.
+- Docker Desktop is reachable, but registry pulls for the exact official Kafka 3.9.1 and Spark 3.5.5 images time out because the daemon has no HTTPS proxy. No isolated test containers were started. An external D: test Compose file was created and docker compose config --quiet passed.
 - `uv lock --check` passes. `python -m streaming --help` starts without opening a broker connection.
 
 ### Acceptance checklist
 
 - [x] Explicit versioned event schema and strict invalid-message isolation implemented.
 - [x] Distinct configurable valid/quarantine checkpoints implemented.
-- [ ] Complete local Spark validation/routing execution; the latest metadata/quarantine Spark action failed on a Windows Python worker connection abort.
+- [ ] Complete Spark 3.5.5 validation/routing in the isolated Linux container; image pull is blocked by registry network access.
 - [ ] Verify job restart from each checkpoint in the approved container/runtime.
 - [ ] Verify malformed Kafka messages do not terminate either live query.
 - [ ] Verify Kafka source metadata and configured offsets against Mohamed's broker.

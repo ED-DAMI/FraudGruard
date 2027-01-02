@@ -16,7 +16,7 @@ dependencies = [
 producer = ["confluent-kafka>=2.16.2,<3"]
 test = ["pytest>=8"]
 streaming = [
-    "pyspark==4.3.0",
+    "pyspark==3.5.5",
 ]
 
 [project.scripts]
