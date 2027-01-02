@@ -220,4 +220,9 @@ Mohamed confirmed that the configured `transactions` topic has three partitions 
 
 Spark 3.5.5 uses the matching Scala 2.12 connector coordinate `org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.5`. Team version targets are Hadoop 3.4.1, Kafka 3.9.1, Spark 3.5.5, NumPy 1.24.4, MongoDB 7.0 and PostgreSQL 17. Runtime versions, HDFS replication, host ports, Compose service names and the worker resource cap are recorded in [`ARCHITECTURE.md`](ARCHITECTURE.md); they are deployment assumptions, not event fields. Host-published ports must not be substituted for container-network addresses.
 
-For Phase 03B, the configured Spark worker has two cores and 2g while the Kafka topic has three partitions. R02 uses bounded watermark state and requires state-store and batch-duration measurements before production settings are chosen. HDFS replication 1 is the configured single-copy educational target; it does not provide replica redundancy. Actual Spark/Hadoop client compatibility and container Java/Python/Scala versions remain to be checked when images are available.
+For Phase 03B, the configured Spark worker has two cores and 2g while the Kafka topic has three partitions. R02 uses bounded watermark state and requires state-store and batch-duration measurements before production settings are chosen. HDFS replication 1 is the configured single-copy educational target; it does not provide replica redundancy. Mohamed's application log reports Python 3.8, which conflicts with the repository's >=3.11 requirement. The Spark driver and worker versions, Java/Scala versions and Spark/Hadoop client compatibility still require direct runtime verification.
+
+
+## T12 scoring and persistence drafts
+
+The versioned model manifest, inference validation, score semantics, tri-state rule normalization, decision identities, and draft MongoDB/HDFS/metrics contracts are documented in [T12_SCORING.md](T12_SCORING.md). No model features, production formula, thresholds, production paths, or persistence writes are defined.
