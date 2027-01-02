@@ -1,8 +1,10 @@
+from __future__ import annotations
+
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any, TypeAlias
+from typing import Any, Tuple
 
-Evidence: TypeAlias = tuple[tuple[str, str], ...]
+Evidence = Tuple[Tuple[str, str], ...]
 
 
 @dataclass(frozen=True)

@@ -1,4 +1,6 @@
-﻿from collections.abc import Iterable
+from __future__ import annotations
+
+from collections.abc import Iterable
 
 from .models import RuleResult, result
 from .transaction_burst import BurstEvent, BurstReference, BurstRuleConfig, RULE_ID, RULE_VERSION
