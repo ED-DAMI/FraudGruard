@@ -123,8 +123,14 @@ The Spark 3.5.5/Scala 2.12 Kafka connector remains `org.apache.spark:spark-sql-k
 - Do not claim end-to-end exactly-once behavior without evidence at every persistence boundary.
 
 
-## Phase 04A - T12 scoring foundations (in progress, uncommitted)
+## Phase 04A - T12 scoring foundations (published WIP)
 
-Issue #52 is OPEN and depends on #48 and #50. Standard-library contracts and synthetic tests cover model manifests, feature allowlists, positive-class score extraction, rule status normalization, explicit score availability, a pluggable scoring-policy interface, deterministic transaction/window identities, explainable records, and draft persistence schemas. No production model or score formula exists in the inspected repository. No MongoDB/HDFS writes are implemented. Phase 04A remains review work; T12 is not complete.
+Issue #52 is OPEN and depends on #48 and #50. Standard-library contracts and synthetic tests cover model manifests, feature allowlists, positive-class score extraction, rule status normalization, explicit score availability, a pluggable scoring-policy interface, deterministic transaction/window identities, explainable records, and draft persistence schemas. No production model or score formula exists in the inspected repository. Phase 04A is published as WIP; T12 is not complete.
 
-The focused Python-runtime, runner-helper, and Phase 04A suite passed **45 tests**. The full independent producer/streaming/runner suite passed **182 tests and failed 1**; the retained local checkpoint restart test fails on Windows because Hadoop reports `HADOOP_HOME and hadoop.home.dir are unset`. Six Spark 3.5.5 integration tests remain unexecuted until Mohamed's aligned container is available. This is not T07 or T12 runtime acceptance.
+The latest full independent producer/streaming/runner suite passed **210 tests and failed 1**, with **0 skipped, 0 errors, and 2 Arrow fallback warnings**. The retained local checkpoint restart test still fails on Windows before query startup because Hadoop reports `HADOOP_HOME and hadoop.home.dir are unset`. Six Spark 3.5.5 integration tests were collected but not executed. The focused runner-helper plus persistence suite passed **36 tests**. `uv lock --check` and the streaming CLI `--help` startup passed. These results are not T07 or T12 runtime acceptance.
+
+## Phase 04B - T12 persistence foundations (uncommitted review work)
+
+Added a dependency-free Mongo alert document/upsert protocol, a local filesystem test double for versioned staged scored-row batches and commit-marker recovery, and explicit UTC latency calculations. Synthetic tests cover duplicate/retried writes, interrupted staging, decimal strings, missing scores and deterministic identities. No live MongoDB/HDFS client or write path is implemented. See [T12_PERSISTENCE.md](T12_PERSISTENCE.md).
+
+The proposed HDFS protocol assumes one writer per query/run/batch and same-filesystem atomic publication; HDFS 3.4.1 semantics remain unverified. The local committed-row scan is a correctness prototype, not a scalable index. Cross-sink Mongo/HDFS atomicity is not claimed. T12 remains OPEN; production model/configuration artifacts, sink interfaces, restart tests and latency instrumentation in the aligned runtime remain pending.

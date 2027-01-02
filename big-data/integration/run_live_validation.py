@@ -232,6 +232,47 @@ def _run_container_command(compose: Compose, service: str, command: list[str], *
     )
     return result.stdout
 
+
+def verify_container_source_mounts(compose: Compose, config: RuntimeConfig) -> dict[str, str]:
+    """Refuse live checks when the running Spark containers mount another checkout."""
+    expected = os.path.normcase(os.path.abspath(os.path.normpath(
+        str(config.repo_root / "big-data")
+    )))
+    verified: dict[str, str] = {}
+    for service in (config.spark_service, config.worker_service):
+        ps = compose.run(["ps", "-q", service], timeout=15)
+        container_ids = [line.strip() for line in ps.stdout.splitlines() if line.strip()]
+        if len(container_ids) != 1:
+            raise IntegrationError(
+                f"expected one running container for {service}; got {len(container_ids)}"
+            )
+        command = ["docker", "inspect", "--format", "{{json .Mounts}}", container_ids[0]]
+        inspected = subprocess.run(
+            command, cwd=config.repo_root, text=True, encoding="utf-8",
+            errors="replace", stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            timeout=15, check=False,
+        )
+        if inspected.returncode:
+            raise IntegrationError(
+                f"could not inspect {service} mounts: {inspected.stdout[-2000:]}"
+            )
+        try:
+            mounts = json.loads(inspected.stdout)
+        except json.JSONDecodeError as exc:
+            raise IntegrationError(f"Docker returned invalid mount metadata for {service}") from exc
+        source = next((mount.get("Source") for mount in mounts
+                       if mount.get("Destination") == "/opt/project/big-data"), None)
+        if not source:
+            raise IntegrationError(f"{service} has no /opt/project/big-data bind mount")
+        actual = os.path.normcase(os.path.abspath(os.path.normpath(source)))
+        if actual != expected:
+            raise IntegrationError(
+                f"{service} mounts {source} at /opt/project/big-data, but this runner checkout is "
+                f"{config.repo_root / 'big-data'}; refusing to test an older checkout"
+            )
+        verified[service] = source
+    return verified
+
 def validate_container_python_version(version: str, service: str) -> None:
     try:
         minor = tuple(int(part) for part in version.split(".")[:2])
@@ -251,7 +292,7 @@ def _runtime_versions(compose: Compose, config: RuntimeConfig) -> dict[str, Any]
         )
         python_output = _run_container_command(
             compose, service,
-            ["python3", "-c", "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}')"],
+            ["python3.11", "-c", "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}')"],
             timeout=15,
         )
         java_output = _run_container_command(
@@ -303,8 +344,8 @@ def _runtime_probe(compose: Compose, config: RuntimeConfig) -> dict[str, Any]:
         compose, config.spark_service,
         ["spark-submit", "--master", config.spark_master_url, container_probe],
         env={
-            "PYSPARK_PYTHON": "python3",
-            "PYSPARK_DRIVER_PYTHON": "python3",
+            "PYSPARK_PYTHON": "/opt/python311/bin/python3.11",
+            "PYSPARK_DRIVER_PYTHON": "/opt/python311/bin/python3.11",
             "SPARK_LOCAL_DIRS": f"{config.container_run_root}/spark-local",
             "TMPDIR": f"{config.container_run_root}/tmp",
         },
@@ -367,8 +408,6 @@ def _last_pytest_summary(output: str) -> str:
 
 def _run_test_suites(compose: Compose, config: RuntimeConfig) -> dict[str, str]:
     host_python = Path(sys.executable)
-    if os.name == "nt" and host_python.drive.upper() != config.repo_root.drive.upper():
-        raise IntegrationError("runner Python is not on the repository's D: drive")
     host_env = os.environ.copy()
     host_env["PYTHONPATH"] = str(config.repo_root / "big-data")
     host_env["PYTHONDONTWRITEBYTECODE"] = "1"
@@ -401,11 +440,11 @@ def _run_test_suites(compose: Compose, config: RuntimeConfig) -> dict[str, str]:
         "FRAUDGUARD_SPARK_LOCAL_DIR": container_spark,
         "FRAUDGUARD_IVY_CACHE": container_ivy,
         "SPARK_LOCAL_DIRS": container_spark,
-        "PYSPARK_PYTHON": "python3",
-        "PYSPARK_DRIVER_PYTHON": "python3",
+        "PYSPARK_PYTHON": "/opt/python311/bin/python3.11",
+        "PYSPARK_DRIVER_PYTHON": "/opt/python311/bin/python3.11",
     }
     spark_test_result = compose.run(
-        ["python3", "-B", "-m", "pytest", "-p", "no:cacheprovider", "-q",
+        ["python3.11", "-B", "-m", "pytest", "-p", "no:cacheprovider", "-q",
          f"{config.container_big_data}/streaming/tests"],
         service=config.spark_service, env=test_env,
         workdir=config.container_big_data, timeout=900, check=False,
@@ -426,7 +465,9 @@ def _create_topic(config: RuntimeConfig) -> None:
         from confluent_kafka import AdminClient
         from confluent_kafka.admin import NewTopic
     except ImportError as exc:
-        raise IntegrationError("D: environment needs its existing confluent-kafka producer dependency") from exc
+        raise IntegrationError(
+            "the runner Python environment needs the producer extra (confluent-kafka)"
+        ) from exc
     admin = AdminClient({"bootstrap.servers": config.host_brokers, "client.id": f"fg-it-admin-{config.run_id}"})
     metadata = admin.list_topics(timeout=10)
     if metadata.topics is None:
@@ -560,8 +601,8 @@ def _stream_env(config: RuntimeConfig) -> dict[str, str]:
     return {
         "PYTHONPATH": config.container_big_data,
         "PYTHONDONTWRITEBYTECODE": "1",
-        "PYSPARK_PYTHON": "python3",
-        "PYSPARK_DRIVER_PYTHON": "python3",
+        "PYSPARK_PYTHON": "/opt/python311/bin/python3.11",
+        "PYSPARK_DRIVER_PYTHON": "/opt/python311/bin/python3.11",
         "FRAUDGUARD_KAFKA_BOOTSTRAP_SERVERS": config.spark_brokers,
         "FRAUDGUARD_SPARK_MASTER": config.spark_master_url,
         "FRAUDGUARD_SPARK_LOCAL_DIR": local,
@@ -583,7 +624,7 @@ def _start_stream(compose: Compose, config: RuntimeConfig) -> tuple[Path, Path, 
     pid_path.unlink(missing_ok=True)
     log_path.unlink(missing_ok=True)
     args = [
-        "python3", "-B", "-m", "streaming", "--topic", config.topic,
+        "python3.11", "-B", "-m", "streaming", "--topic", config.topic,
         "--starting-offsets", "earliest", "--trigger-interval", "1 second",
         "--checkpoint-location", checkpoint,
         "--valid-output", f"json:{valid_path}",
@@ -702,6 +743,7 @@ def execute_live() -> int:
         running = set(service_result.stdout.splitlines())
         if not required.issubset(running):
             raise IntegrationError(f"required existing services are not running: {sorted(required - running)}; runner never starts services")
+        report["verified_source_mounts"] = verify_container_source_mounts(compose, config)
         report["runtime"] = _runtime_versions(compose, config)
         report["spark_executor_probe"] = _runtime_probe(compose, config)
         report["test_suites"] = _run_test_suites(compose, config)

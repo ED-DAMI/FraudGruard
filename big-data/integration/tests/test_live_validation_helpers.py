@@ -1,5 +1,7 @@
 import csv
+import json
 import subprocess
+from types import SimpleNamespace
 import pytest
 
 from producer.source import inspect_dataset
@@ -13,6 +15,9 @@ from integration.run_live_validation import (
     validate_delivery_summary,
     validate_replay_batches,
     validate_container_python_version,
+    _runtime_versions,
+    _stream_env,
+    verify_container_source_mounts,
     _validate_pytest_result,
     _synthetic_source,
     VALID_HEADER,
@@ -134,3 +139,77 @@ def test_container_python_runtime_accepts_project_target():
 def test_container_python_runtime_rejects_python_38_before_topic_creation():
     with pytest.raises(IntegrationError, match="runtime target is 3.11.x"):
         validate_container_python_version("3.8.18", "spark-master")
+
+
+def test_runner_selects_python311_explicitly_for_spark_driver_and_workers(tmp_path):
+    config = RuntimeConfig(
+        repo_root=tmp_path, run_id="012345abcdef", run_root=tmp_path / "run",
+        container_big_data="/opt/project/big-data", topic="fraudguard-it-012345abcdef",
+        host_brokers="localhost:9092", spark_brokers="kafka:29092",
+        spark_master_url="spark://spark-master:7077",
+        spark_service="spark-master", worker_service="spark-worker",
+    )
+    assert _stream_env(config)["PYSPARK_PYTHON"] == "/opt/python311/bin/python3.11"
+    assert _stream_env(config)["PYSPARK_DRIVER_PYTHON"] == "/opt/python311/bin/python3.11"
+
+    class FakeCompose:
+        calls = []
+
+        def run(self, args, *, service, **kwargs):
+            self.calls.append((service, args))
+            if args[0] == "python3.11":
+                output = "3.11.18"
+            elif args[0] == "java":
+                output = 'openjdk version "11.0.26" 2025-01-21'
+            else:
+                output = "Using Spark version 3.5.5\nScala version 2.12.18\n"
+            return SimpleNamespace(stdout=output)
+
+    compose = FakeCompose()
+    compose.config = config
+    versions = _runtime_versions(compose, config)
+    assert versions["spark_master"]["python"] == "3.11.18"
+    assert versions["spark_worker"]["python"] == "3.11.18"
+    assert all(args[0] == "python3.11" for _, args in compose.calls if args[0].startswith("python"))
+
+
+@pytest.mark.parametrize("mount_matches", [True, False])
+def test_runner_refuses_a_spark_container_mounted_from_another_checkout(
+    tmp_path, monkeypatch, mount_matches
+):
+    config = RuntimeConfig(
+        repo_root=tmp_path, run_id="012345abcdef", run_root=tmp_path / "run",
+        container_big_data="/opt/project/big-data", topic="fraudguard-it-012345abcdef",
+        host_brokers="localhost:9092", spark_brokers="kafka:29092",
+        spark_master_url="spark://spark-master:7077",
+        spark_service="spark-master", worker_service="spark-worker",
+    )
+
+    class FakeCompose:
+        def __init__(self):
+            self.config = config
+            self.index = 0
+
+        def run(self, args, **kwargs):
+            assert args[:2] == ["ps", "-q"]
+            self.index += 1
+            return subprocess.CompletedProcess(args, 0, f"container-{self.index}", None)
+
+    expected = str(config.repo_root / "big-data")
+    other = str(tmp_path / "old-development-checkout" / "big-data")
+
+    def fake_inspect(command, **kwargs):
+        source = expected if mount_matches else other
+        output = json.dumps([{
+            "Type": "bind", "Source": source,
+            "Destination": "/opt/project/big-data",
+        }])
+        return subprocess.CompletedProcess(command, 0, output, None)
+
+    monkeypatch.setattr("integration.run_live_validation.subprocess.run", fake_inspect)
+    if mount_matches:
+        verified = verify_container_source_mounts(FakeCompose(), config)
+        assert set(verified) == {"spark-master", "spark-worker"}
+    else:
+        with pytest.raises(IntegrationError, match="refusing to test an older checkout"):
+            verify_container_source_mounts(FakeCompose(), config)
