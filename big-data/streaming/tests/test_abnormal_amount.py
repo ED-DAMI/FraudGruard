@@ -80,6 +80,15 @@ def test_unknown_threshold_type_is_rejected():
         AbnormalAmountConfig({"OTHER": Decimal("1")})
 
 
+def test_non_string_transaction_type_is_unavailable(synthetic_only_config):
+    decision = evaluate_abnormal_amount(
+        transaction_type=["PAYMENT"], amount=Decimal("1"),
+        config=synthetic_only_config,
+    )
+    assert decision.reason_code == "unsupported_transaction_type"
+    assert decision.matched is None
+
+
 @pytest.mark.parametrize(
     "amount",
     [Decimal("-0.01"), Decimal("NaN"), Decimal("Infinity"), 1.0],

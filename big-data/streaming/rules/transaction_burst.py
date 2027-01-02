@@ -40,6 +40,8 @@ class BurstEvent:
 class BurstReference:
     """Pure Python step-resolution reference. Its seen-ID state is unbounded."""
     def __init__(self, config: BurstRuleConfig) -> None:
+        if not isinstance(config, BurstRuleConfig):
+            raise ValueError("config must be a BurstRuleConfig")
         self.config = config
         self._maximum_step: int | None = None
         self._counts: dict[tuple[str, int], int] = {}

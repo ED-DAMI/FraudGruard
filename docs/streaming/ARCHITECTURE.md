@@ -1,14 +1,14 @@
 # Streaming Architecture
 
-**Status:** Phase 00.5 draft, contract version 0.2-draft. Proposals below are not approved team interfaces.
+**Status:** Phase 03B work in progress. Event contracts remain drafts (`0.2-draft`, `t08-rules-0.1-draft`). Mohamed has confirmed the team runtime versions, topic/partition count and resource/port configuration; service health and actual container runtime versions have not been verified.
 
 ## Status and scope
 
-- **Verified in the supplied snapshot:** the README describes PaySim replay through Python and Kafka, Spark Structured Streaming for rules and MLlib, MongoDB alerts, HDFS results and batch training, followed by Talend/PostgreSQL/Power BI. The project has only scaffolding for these components.
-- **Proposed:** the module boundaries, message flow, recovery behavior and contracts in this document.
-- **Pending:** T01 professor validation; infrastructure details from Mohamed; model and feature contract from Walid; downstream warehouse mapping with Asmae.
+- **Verified in the repository:** T06 producer and T07 consumer code are present; T08 reference rules and Spark adapters exist, with Spark 3.5.5 execution still pending. T12 model scoring and production persistence are not implemented.
+- **Confirmed by Mohamed:** team runtime target versions and configured host ports are recorded below and match the tracked `.env.example`. These values are configuration, not proof that any service is running.
+- **Pending:** T01 professor validation; Walid's #43 exploration artifacts, model and feature contract; production rule inputs and thresholds; actual image Java/Python/Scala and Hadoop-client compatibility; HDFS checkpoint convention; Asmae warehouse mapping.
 
-This architecture covers Israe's T06, T07, T08 and T12 responsibilities. It does not define service endpoints, broker addresses, deployment settings, model features, rule thresholds or database credentials.
+This architecture covers Israe's T06, T07, T08 and future T12 responsibilities. It records team runtime values and observed Compose service names while keeping application endpoints configurable. It does not define credentials, production model features, rule thresholds or persistent output paths.
 
 ## Logical flow
 
@@ -22,10 +22,13 @@ flowchart LR
     P -->|invalid or unsupported| Q[Sanitized quarantine record]
     D --> F[Rule evaluation]
     D --> M[Walid-provided MLlib model contract]
-    F --> A[Consolidated risk decision]
+    F --> T[Transaction-grain R01/R03 results]
+    F --> W[Finalized sender-window R02 result]
+    T --> A[Transaction-grain risk decision; future T12]
     M --> A
-    A --> MG[MongoDB alert upsert]
-    A --> H[HDFS scored transaction output]
+    A --> MG[MongoDB transaction alert; future T12]
+    A --> H[HDFS scored transaction output; future T12]
+    W --> WA[Separate behavioral window output; policy pending]
     Q --> HQ[HDFS quarantine output]
     CSV -. isolated offline labels, subject to T01 .-> B[Walid batch training and evaluation]
     MG --> T[Asmae warehouse integration]
@@ -38,11 +41,11 @@ The CSV producer reads source rows but emits only the inference contract. If T01
 
 | Work | Owner | Contract dependency |
 |---|---|---|
-| T06: Python producer, configurable replay speed, chronological order, deterministic IDs | Israe | Mohamed confirms Kafka topic/runtime configuration; dataset fingerprint and source file are pinned for a replay. |
-| T07: Spark Structured Streaming, explicit schemas, durable checkpoints, invalid-message isolation | Israe | Mohamed confirms durable HDFS locations and runtime; event-time policy is agreed before event-time windows are enabled. |
-| T08: emptied-account, burst and abnormal-amount rules | Israe | Walid supplies exploration evidence for thresholds; the team validates previous-balance availability, account scope, event-time mapping and late-event behavior. |
-| T12: model integration, `score_risque`, MongoDB alerts, HDFS results, duplicate prevention and latency measurement | Israe | Walid supplies an immutable MLlib artifact and feature/score contract. Mohamed supplies storage/runtime conventions. Asmae aligns warehouse consumption. |
-| Kafka/HDFS infrastructure and persistence conventions | Mohamed | Broker and filesystem details are intentionally not specified here. |
+| T06: Python producer, configurable replay speed, chronological order, deterministic IDs | Israe | Topic `transactions`, three partitions, Kafka 3.9.1 and sender key are confirmed as team configuration. Live broker health and delivery remain unverified; dataset fingerprint and source snapshot are pinned for a replay. |
+| T07: Spark Structured Streaming, explicit schemas, durable checkpoints, invalid-message isolation | Israe | Spark 3.5.5 and HDFS 3.4.1 are the confirmed targets. Durable checkpoint locations and actual container compatibility/health remain pending. |
+| T08: emptied-account, burst and abnormal-amount rules | Israe | The confirmed Kafka topic has three partitions and the Spark worker allocation is two cores/2g. Walid evidence, previous-balance availability, production thresholds and event-time decisions remain pending. |
+| T12: model integration, `score_risque`, MongoDB alerts, HDFS results, duplicate prevention and latency measurement | Israe | Spark 3.5.5, Hadoop 3.4.1, MongoDB 7.0 and PostgreSQL 17 are confirmed targets. Walid supplies the immutable model/feature/score contract; Mohamed confirms storage semantics; Asmae aligns warehouse consumption. |
+| Kafka/HDFS infrastructure and persistence conventions | Mohamed | Runtime versions and configured ports are recorded below. Actual service health, checkpoint paths, credentials and data-retention behavior still require runtime handoff. |
 | Exploration, features, MLlib training and evaluation | Walid | Feature allowlist, artifact, model version, score semantics and threshold evidence must be published before streaming integration. |
 | PostgreSQL warehouse, Talend, SCD2 and Power BI | Asmae | Consumes agreed IDs, scores, rule results and timestamps; label use in the warehouse remains separate from inference. |
 | T01: PostgreSQL acceptance and `isFraud` training-label permission | Professor, pending | No training-label use is approved until this is confirmed. |
@@ -50,7 +53,7 @@ The CSV producer reads source rows but emits only the inference contract. If T01
 ## Processing boundaries
 
 1. **Source and replay:** assign a stable row ordinal while parsing the CSV. Compute the source fingerprint once over a byte-for-byte snapshot. Preflight the source in `(step, source_row_number)` order and reject any decrease before publishing; no external sort is performed. Replay speed changes wall-clock pacing only and never changes the source ID or order.
-2. **Kafka:** use the sender account (`nameOrig`) as the proposed message key so events for one sender route to one partition. This proposal depends on the burst rule being defined over outgoing sender activity. Kafka ordering does not establish a real-world timestamp.
+2. **Kafka:** use `nameOrig` as the message key for sender-based partitioning on the confirmed `transactions` topic with three partitions. Kafka provides offset order within each partition only. Under a fixed partition count and stable keyed partitioner, a sender maps consistently to one partition; other senders may share it. Chronological producer submission does not create a global order across partitions or turn PaySim `step` into an observed timestamp. Changing partition count may remap keys.
 3. **Spark ingestion:** read Kafka's transport fields explicitly and parse the value with the versioned business schema. Reject malformed payloads, missing required values, invalid types and unsupported contract versions. Route rejects separately and do not score them.
 4. **Rules and inference:** pass a label-free, pre-transaction projection to both consumers. Rule definitions and model features are independently versioned. A missing or incompatible model contract must not silently produce a fabricated score.
 5. **Persistence:** write consolidated alert decisions to MongoDB using a deterministic upsert key. Write scored transaction rows and sanitized rejects to separate HDFS datasets. Downstream warehouse loading is an Asmae integration boundary.
@@ -72,6 +75,26 @@ The producer's explicit mapping convention defines the configured UTC anchor as 
 ## Failure handling
 
 Invalid input is isolated with a machine-readable rejection reason. Sink failures must not cause successful source offsets to be treated as safely persisted; the implementation must define batch commit ordering and prove it with restart tests. Metrics distinguish parse, rule/model, and sink stages. No component should silently discard an event or interpret a missing score as zero.
+
+## Confirmed team runtime configuration (configuration only)
+
+The following values were confirmed by Mohamed and match `.env.example`. The Compose file and defaults do not demonstrate that services or containers are running. Host bindings are configurable; a container client must use the Compose network address rather than substitute a host-published port.
+
+| Component | Confirmed target/configuration | Compose-network address from current Compose | Host binding/configured UI |
+|---|---|---|---|
+| Kafka | 3.9.1; topic `transactions`; 3 partitions | `kafka:29092` (internal advertised listener) | host port 9092 |
+| HDFS | Hadoop 3.4.1; replication 1 | RPC `namenode:9000`; NameNode UI container port 9870 | RPC 9000; UI 9870 |
+| Spark | 3.5.5; NumPy 1.24.4; expected Scala binary 2.12; worker allocation 2 cores / 2g | master `spark-master:7077` | master UI 8080; application UI 4040; worker UI 8081 |
+| MongoDB | 7.0 | `mongodb:27017` | 27017 |
+| PostgreSQL | 17 | `postgres:5432` | 5432 |
+
+The matching artifact is `org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.5`, as specified by the [Spark 3.5.5 Kafka integration guide](https://spark.apache.org/docs/3.5.5/structured-streaming-kafka-integration.html). The [Spark 3.5.5 supported runtime documentation](https://spark.apache.org/docs/3.5.5/) lists Java 8/11/17, Scala 2.12/2.13 and Python 3.8+; PySpark also requires the same Python minor on driver and workers. The team image's exact Java, Python and Scala versions have not been inspected. Verify them in available images and verify that Spark's bundled Hadoop client is compatible with the Hadoop 3.4.1 service before integration. Check NumPy 1.24.4 against the actual image Python minor.
+
+For host-side tools, use the configured host binding (for example Kafka `localhost:9092`). Inside Compose, use service addresses (for example Kafka `kafka:29092`, HDFS `namenode:9000`, Spark `spark-master:7077`). Keep all addresses configurable. The Compose file maps host port 4040 to container port 4040 on `spark-master`; the Spark application UI is driver-side, so actual reachability must be checked when the application runs. No service state, port availability or health check is asserted here.
+
+The configured Spark worker has two cores and 2g of memory while Kafka exposes three topic partitions. Keep R02 state bounded by the approved watermark, avoid unbounded driver-side state, and measure state-store size, micro-batch duration and recovery under synthetic load. Three partitions do not mean three tasks can run concurrently on this worker. No throughput or production capacity claim is made. HDFS replication 1 leaves one configured copy and offers no replica redundancy.
+
+Before starting infrastructure, inspect host conflicts for every Compose-published port, including DataNode ports 9864 and 9866. No infrastructure was started and no port-conflict scan was performed for this documentation update. Do not stop unrelated containers or use host port values as container addresses.
 
 ## Phase 02 T07 implementation status
 
