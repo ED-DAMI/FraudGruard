@@ -129,7 +129,7 @@ Issue #52 is OPEN and depends on #48 and #50. Standard-library contracts and syn
 
 The latest full independent producer/streaming/runner suite passed **210 tests and failed 1**, with **0 skipped, 0 errors, and 2 Arrow fallback warnings**. The retained local checkpoint restart test still fails on Windows before query startup because Hadoop reports `HADOOP_HOME and hadoop.home.dir are unset`. Six Spark 3.5.5 integration tests were collected but not executed. The focused runner-helper plus persistence suite passed **36 tests**. `uv lock --check` and the streaming CLI `--help` startup passed. These results are not T07 or T12 runtime acceptance.
 
-## Phase 04B - T12 persistence foundations (uncommitted review work)
+## Phase 04B - T12 persistence foundations (published WIP)
 
 Added a dependency-free Mongo alert document/upsert protocol, a local filesystem test double for versioned staged scored-row batches and commit-marker recovery, and explicit UTC latency calculations. Synthetic tests cover duplicate/retried writes, interrupted staging, decimal strings, missing scores and deterministic identities. No live MongoDB/HDFS client or write path is implemented. See [T12_PERSISTENCE.md](T12_PERSISTENCE.md).
 

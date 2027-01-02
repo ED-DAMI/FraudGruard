@@ -1,6 +1,6 @@
 # T12 scoring and persistence drafts
 
-**Status:** Phase 04A foundations are independent, synthetic-testable work in progress. T12 issue #52 remains OPEN. This document does not claim T08, T10, T11, or T12 acceptance.
+**Status:** Phase 04A scoring foundations are published as work in progress. Phase 04B persistence and metrics foundations are published as WIP. T12 issue #52 remains OPEN. This document does not claim T08, T10, T11, or T12 acceptance.
 
 ## Verified task and dependencies
 
@@ -76,7 +76,9 @@ A checkpoint or append-only Parquet write does not guarantee idempotency. Propos
 
 Proposed metrics include run/query/batch IDs, source topic/partition/offset, accepted/rejected counts, model/rule/policy versions, received/scored/Mongo-ack/HDFS-commit UTC times, stage latency, delivery errors and pending/unacknowledged counts. Synthetic event time is stored separately and is not a processing-latency clock. Prefer monotonic durations within one process; cross-process producer-to-sink latency needs clock-synchronization evidence.
 
-MongoDB and HDFS do not form one atomic transaction. Each sink needs its own idempotency boundary; retrying a partially successful batch must safely repeat the successful sink operation and complete the failed one. A reconciliation record/metric is required. No live MongoDB/HDFS adapter is implemented.
+MongoDB and HDFS do not form one atomic transaction. Each sink needs its own idempotency boundary; retrying a partially successful batch must safely repeat the successful sink operation and complete the failed one. A reconciliation record/metric is required. The independent local/mock persistence and metrics foundations are described in [T12_PERSISTENCE.md](T12_PERSISTENCE.md); they do not perform live MongoDB/HDFS writes.
+
+The official issue #52 acceptance criteria remain open: calculate `score_risque`, write MongoDB alerts, write transactions/results to HDFS, avoid duplicates using `id_transaction`, measure latency, emit an alert for a suspicious transaction, and avoid duplicate alerts after restart. The foundation does not supply a production scoring formula or live service evidence.
 
 ## Outstanding owners and decisions
 
