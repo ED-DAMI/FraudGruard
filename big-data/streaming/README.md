@@ -1,6 +1,6 @@
 # FraudGuard Spark Streaming Consumer
 
-T07 consumer for Kafka topic `transactions`. It parses the producer's `0.2-draft` event, validates the original JSON before Spark can discard unknown fields, and routes accepted rows separately from sanitized rejects. It does not implement fraud rules, windows, MLlib inference, MongoDB or HDFS scored-result persistence.
+T07 consumer for Kafka topic `transactions`. It parses the producer's `0.2-draft` event, validates the original JSON before Spark can discard unknown fields, and routes accepted rows separately from sanitized rejects. Phase 03B adds Spark-compatible rule adapters, but they are not wired into the T07 Kafka runner. MLlib, MongoDB and HDFS scored-result persistence are not included.
 
 ## Official T07 issue
 
@@ -10,15 +10,28 @@ Requirements: read Kafka with an explicit schema, define a checkpoint, and isola
 
 ## Runtime and installation
 
-The streaming extra is aligned to PySpark 3.5.5 and connector org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.5, matching the upstream Spark version and Scala 2.12 connector coordinate. Upstream builds from apache/spark:3.5.5-python3 and adds NumPy 1.24.4. Spark 3.5.5 supports Python 3.8+ and Java 8/11/17; its default Python Docker tag does not identify the Python minor in Compose. The exact image Python and Java versions remain unverified because Docker Hub access is blocked. Do not run the host Spark tests with its existing Java 21. The regenerated uv.lock preserves the upstream project dependencies and the producer, test and streaming extras.
+Mohamed confirmed the team configuration below, which matches the tracked `.env.example`. These are version and port settings only; they do not establish that a container or service is currently running.
 
-From the repository root:
+| Service | Confirmed configuration |
+|---|---|
+| Hadoop / HDFS | Hadoop 3.4.1; replication 1; NameNode RPC 9000; NameNode UI 9870 |
+| Kafka | Kafka 3.9.1; `transactions` topic; 3 partitions; host port 9092 |
+| Spark | Spark 3.5.5; NumPy 1.24.4; expected Scala 2.12 connector; master UI 8080; master port 7077; app UI 4040; worker UI 8081; worker allocation 2 cores / 2g |
+| MongoDB | MongoDB 7.0; host port 27017 |
+| PostgreSQL | PostgreSQL 17; host port 5432 |
+
+Use the exact connector coordinate `org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.5` from the [Spark 3.5.5 Kafka integration guide](https://spark.apache.org/docs/3.5.5/structured-streaming-kafka-integration.html). Spark 3.5.5 documents Java 8/11/17, Scala 2.12/2.13 and Python 3.8+ support in its [runtime overview](https://spark.apache.org/docs/3.5.5/); PySpark requires matching Python minor versions on driver and workers. The Spark image's actual Java, Python and Scala versions still need inspection. Verify the image's bundled Hadoop client against Hadoop 3.4.1 and NumPy 1.24.4 against the image Python minor before integration. The host's existing PySpark 4.3.0/Java 21 environment is not the target runtime.
+
+Compose-published host ports and Compose-network addresses are different settings. In the current Compose file, a host process uses the configured host binding (Kafka default `localhost:9092`), while a container uses service DNS (Kafka `kafka:29092`, HDFS `namenode:9000`, Spark master `spark-master:7077`, MongoDB `mongodb:27017`, PostgreSQL `postgres:5432`). Keep all application connection settings configurable. See [`ARCHITECTURE.md`](../../docs/streaming/ARCHITECTURE.md) for the configured UI bindings and pre-start port-conflict checklist. No port scan or infrastructure startup was performed for this documentation update.
+
+The Spark Kafka connector is resolved by Spark when the live job starts. No broker address, HDFS path, database credential or production sink is embedded in the T07/T08 modules. The prior exact Spark/Kafka image pulls were blocked; no large image or dependency downloads were retried for this update.
+
+From the repository root, load the D-backed storage helper before syncing dependencies:
 
 ```powershell
+. ..\FraudGruard-runtime\use-storage.ps1
 uv sync --extra streaming --extra test
 ```
-
-The Kafka connector JAR is resolved by Spark from Maven when the live job starts. No Kafka or Hadoop endpoint is set in this project.
 
 ## Local storage configuration
 
@@ -33,6 +46,7 @@ Use project-scoped storage environment variables before syncing or running tests
 - `validation.py`: strict UTF-8/JSON validation, field allowlist, identity/key checks, exact decimal checks, parsing and route split.
 - `routing.py`: separate valid and quarantine streaming queries and checkpoint locations.
 - `runner.py`: query startup, wait and graceful stop.
+- `rules/`: pure-Python reference rules and Spark 3.5.5-compatible stateless and window adapter plans; not wired into the Kafka runner.
 - `cli.py`, `__main__.py`: command-line entry point.
 - `tests/`: synthetic-only T07 validation and local Spark tests.
 
@@ -111,15 +125,28 @@ Synthetic reject example: adding an `isFraud` key makes the event invalid. The q
 
 ## Tests
 
-From the repository root:
+From the repository root, load the D-backed storage helper and use the project virtual environment. The package root is set explicitly for tests that import `streaming.*`.
 
 ```powershell
-uv run --extra streaming --extra test python -m pytest -p no:cacheprovider -q big-data/producer/tests big-data/streaming/tests
-uv run --extra streaming python -m streaming --help
-uv lock --check
+. ..\FraudGruard-runtime\use-storage.ps1
+$env:PYTHONPATH = Join-Path (Get-Location) "big-data"
+$python = Join-Path $env:UV_PROJECT_ENVIRONMENT "Scripts\python.exe"
+& $python -B -m pytest -p no:cacheprovider -q big-data/producer/tests big-data/streaming/tests/test_config.py big-data/streaming/tests/test_validation.py big-data/streaming/tests/test_emptied_account.py big-data/streaming/tests/test_transaction_burst.py big-data/streaming/tests/test_abnormal_amount.py big-data/streaming/tests/test_rule_results.py big-data/streaming/tests/test_burst_window_reference.py big-data/streaming/tests/test_rule_adapter_configuration.py
 ```
 
-Latest complete Windows run before runtime alignment, using PySpark 4.3.0 and Java 21: **87 passed, 2 failed, 0 skipped, 0 errors**, with 2 non-fatal Arrow fallback warnings. This is not evidence for the aligned Spark 3.5.5 runtime. The failures were a Windows Python-worker socket abort during quarantine collection and a checkpoint startup error because HADOOP_HOME and hadoop.home.dir were unset. The Docker registry connection timed out before the 3.5.5 image could be pulled, so a post-alignment full-suite result is pending.
+Run the retained Spark rule tests only in the approved Spark 3.5.5 runtime. They have not been executed with the available PySpark 4.3.0 environment:
+
+```powershell
+& $python -B -m pytest -p no:cacheprovider -q big-data/streaming/tests/integration/test_t08_spark_3_5_5.py
+```
+
+For the T07 CLI and lockfile checks, with the helper loaded:
+
+```powershell
+& $python -B -m streaming --help
+uv lock --check
+```
+Latest complete T07 Windows suite before runtime alignment, using PySpark 4.3.0 and Java 21: **87 passed, 2 failed, 0 skipped, 0 errors**, with 2 non-fatal Arrow fallback warnings. This is not evidence for the aligned Spark 3.5.5 runtime. The failures were a Windows Python-worker socket abort during quarantine collection and a checkpoint startup error because HADOOP_HOME and hadoop.home.dir were unset. The Docker registry connection timed out before the 3.5.5 image could be pulled, so a post-alignment full-suite result is pending.
 
 ## Known limitations and acceptance status
 
@@ -132,4 +159,21 @@ Latest complete Windows run before runtime alignment, using PySpark 4.3.0 and Ja
 - [ ] Verify broker source schema, offsets and Kafka connector against T04.
 - [ ] Confirm the provisional decimal range and two-query topology with the team.
 
-T08 Phase 03A pure-Python reference rules are documented in docs/streaming/T08_RULES.md and implemented under streaming.rules. They are synthetic-only and are not wired into Spark. No production balance input or threshold is configured. Strict raw-JSON validation uses a Python UDF, so it adds per-message worker overhead; measure this later. T12 is not started.
+T08 Phase 03A reference rules and Phase 03B Spark adapters are documented in docs/streaming/T08_RULES.md and implemented under streaming.rules. The adapters are not wired into the T07 Kafka runner or runtime-validated. No production balance input, threshold, or burst configuration is approved. Strict raw-JSON validation uses a Python UDF, so it adds per-message worker overhead; measure this later. T12 is not started.
+
+## Phase 03B T08 rule adapters (in progress, not runtime-validated)
+
+`rules/spark_adapters.py` adds typed, versioned Spark DataFrame adapters for R01/R03 and a distributed R02 window aggregation. R01 defaults to unavailable because no approved pre-transaction balance is in the `0.2-draft` event. R03 defaults to pending with no thresholds. Synthetic-only configurations are explicitly marked and must stay in tests or demonstrations.
+
+R02 accepts only the producer's synthetic hour-boundary event mapping after checking the mapping ID and `event_time_utc = anchor + (step - 1) hours`. Tumbling windows are aligned to the configured step-1 anchor. The Spark query plan uses `withWatermark`, `dropDuplicatesWithinWatermark(id_transaction)`, a sender/window aggregation, and append output. Its result grain is a finalized sender-window aggregate, not a transaction-level decision. Events without an approved mapping use the separate unavailable-result projection. Spark's native aggregate supports the explicit late-event DROP policy; `REPORT_UNAVAILABLE` needs a separate stage and is rejected by the aggregate adapter.
+
+The deduplication state is bounded by the event-time watermark and stored in the query checkpoint. It protects duplicate IDs within that state horizon; it is not permanent replay deduplication after checkpoint loss or a new query. Append output waits for the window to be finalized after the watermark passes its end. PaySim steps remain simulated hours and no sub-hour time is fabricated.
+
+The complete independent selection passed **133 tests** after the Phase 03B validation fixes. The six retained Spark 3.5.5 integration tests were collected but not executed because the available local environment is PySpark 4.3.0, not the target runtime. The team runtime and production R01/R02/R03 configuration remain pending. No T08 acceptance claim is made.
+
+From the repository root in an environment already using Spark 3.5.5:
+
+```powershell
+$env:PYTHONPATH = Join-Path (Get-Location) "big-data"
+python -m pytest -p no:cacheprovider -q big-data/streaming/tests/integration/test_t08_spark_3_5_5.py
+```

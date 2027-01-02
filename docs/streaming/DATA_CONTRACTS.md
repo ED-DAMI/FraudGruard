@@ -177,3 +177,47 @@ This protects a retried batch within the same persisted run. It does not provide
 | id_transaction | string or null | Optional correlation key; avoid high-cardinality aggregate labels. |
 
 Measure accepted/rejected counts, duplicate detections, sink retries/failures, processing throughput and latency distributions. Producer-send-to-score and producer-send-to-sink-commit are proposed wall-clock measures. Do not compute real transaction latency from the synthetic PaySim step. No performance target is set in this draft.
+
+## 7. T08 rule outputs — t08-rules-0.1-draft
+
+This draft is separate from the Kafka transaction event `0.2-draft`. It does not add balances, rule results, or thresholds to Kafka messages. The Spark adapters only append rule columns to the validated T07 projection, or emit a separate R02 window result.
+
+### Transaction-grain R01/R03 result columns
+
+| Field | Draft type | Meaning |
+|---|---|---|
+| r01/r03_contract_version | string | `t08-rules-0.1-draft`. |
+| r01/r03_rule_id | string | Stable identifier `R01` or `R03`. |
+| r01/r03_rule_version | string | Rule implementation version, currently `0.1.0`. |
+| r01/r03_configuration_version | string | Immutable ID for the exact rule configuration. |
+| r01/r03_configuration_status | string | `pending`, `synthetic_test_only`, or `approved`. |
+| r01/r03_available | boolean | Whether required approved or synthetic-test inputs were available. |
+| r01/r03_matched | boolean or null | Boolean when evaluated; null when unavailable. |
+| r01/r03_reason_code | string | Stable explanation for a match, non-match, or unavailable result. |
+| r01/r03_evidence | struct | Typed evidence. Monetary values remain Spark Decimal values. |
+
+R01 evidence carries amount and pre-transaction balance only when a separately configured balance input is enabled. The default status is `pending`, so R01 returns unavailable. A production balance input requires an explicit approval reference; synthetic fixtures use `synthetic_test_only`. Labels, post-transaction balances and unapproved prior-balance fields are rejected as rule inputs.
+
+R03 configuration defaults to `pending` and cannot contain thresholds in that state. An approved configuration requires a reference. Synthetic thresholds are permitted only with `synthetic_test_only`. A type without a configured threshold returns unavailable; there is no fallback.
+
+### R02 result grain and event-time semantics
+
+R02 uses a separate result relation. A finalized sender-window row has `contract_version`, rule ID/version, configuration version/status, `result_grain=sender_window`, deterministic `window_id`, `sender_account`, `event_time_mapping_id`, `event_time_anchor_utc`, `window_start_utc`, `window_end_utc`, `unique_transaction_count`, availability, boolean match, reason, structured evidence and processing timestamp. `id_transaction`, `step` and transaction `event_time_utc` are null for this window-grain row; the mapping ID and configured anchor are retained. The window ID is SHA-256 over rule ID/version, configuration version, sender, and window start/end epoch seconds.
+
+The separate transaction-grain unavailable row uses `result_grain=transaction_unavailable`, preserves `id_transaction`, sender, step and input synthetic event time, leaves window/count fields null, and sets `available=false`, `matched=null`. This handles an absent/mismatched synthetic mapping or an unapproved R02 configuration without calling the transaction safe.
+
+The event-time mapping is `anchor_utc + (step - 1) hours`; anchor must be UTC and hour-aligned. Tumbling windows are half-open and aligned so step 1 is the first window boundary. Spark append mode emits a window result only after the watermark passes that window's end. This is a finalized window aggregate, not an earlier per-transaction decision; the output is intentionally delayed and idle event time may delay finalization.
+
+The Spark implementation uses event-time watermarking, `dropDuplicatesWithinWatermark(id_transaction)`, then a window aggregation. Append mode is selected because rows are emitted only once after finalization. The streaming guide disallows chaining stateful operators in Update/Complete mode and disallows an arbitrary `mapGroupsWithState` stage followed by another stateful stage in Append mode; this design uses built-in deduplication and aggregation. The same checkpoint must retain its state schema across restart. Duplicate protection is bounded to the watermark state horizon and does not guarantee permanent deduplication after checkpoint loss or a new query. Spark may or may not process records older than the watermark; this draft selects DROP and does not promise a per-record late rejection output. A `REPORT_UNAVAILABLE` late policy needs a separate stateful stage and remains unresolved.
+
+No T12 model, alert, MongoDB, or HDFS persistence is implemented by this contract. Joining sender-window results to transaction-level scoring remains a downstream design decision.
+
+The Spark deduplicator uses the ID key and does not compare duplicate payloads for conflicting sender/step data. Its correctness assumption is that a repeated producer ID reproduces the same source row fields. A conflict audit is not part of this draft.
+
+## 8. Confirmed runtime and Kafka ordering assumptions
+
+Mohamed confirmed that the configured `transactions` topic has three partitions and that `nameOrig` remains the sender-based Kafka key. Under a fixed topic partition count and stable keyed partitioner, records with the same sender key route to one partition. Kafka guarantees offset order within a partition, not a global order across all three partitions. The producer submits source events in `(step, source_row_number)` order; consumers must not treat cross-partition arrival as global chronological order. Changing the partition count can remap sender keys.
+
+Spark 3.5.5 uses the matching Scala 2.12 connector coordinate `org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.5`. Team version targets are Hadoop 3.4.1, Kafka 3.9.1, Spark 3.5.5, NumPy 1.24.4, MongoDB 7.0 and PostgreSQL 17. Runtime versions, HDFS replication, host ports, Compose service names and the worker resource cap are recorded in [`ARCHITECTURE.md`](ARCHITECTURE.md); they are deployment assumptions, not event fields. Host-published ports must not be substituted for container-network addresses.
+
+For Phase 03B, the configured Spark worker has two cores and 2g while the Kafka topic has three partitions. R02 uses bounded watermark state and requires state-store and batch-duration measurements before production settings are chosen. HDFS replication 1 is the configured single-copy educational target; it does not provide replica redundancy. Actual Spark/Hadoop client compatibility and container Java/Python/Scala versions remain to be checked when images are available.

@@ -1,6 +1,6 @@
 # Streaming Development Roadmap
 
-**Status:** Phase 02 implementation is preserved on feat/israe-fraud-streaming as work in progress for review. T06 live Kafka integration and deployed checkpoint recovery remain pending.
+**Status:** Phase 03A is preserved in the published feature branch; Phase 03B T08 work is in progress and runtime-unverified. T06 live Kafka integration, Spark 3.5.5 execution and deployed checkpoint recovery remain pending.
 
 ## Verified baseline and official T06
 
@@ -61,7 +61,7 @@ The current producer rejects malformed or unsorted sources before creating a pub
 - The last complete Windows run before runtime alignment (PySpark 4.3.0/Java 21) was **87 passed, 2 failed, 0 skipped, 0 errors**, with 2 Arrow fallback warnings. This does not validate the aligned runtime. The metadata-routing test had a Windows Python-worker socket abort and the checkpoint test failed before startup due to missing Windows Hadoop configuration. The aligned full suite is blocked until the official images can be pulled.
 - The lockfile resolves 25 packages and uv lock --check passes. The D: virtualenv sync failed on a direct package-index timeout for the pandas wheel; it did not install a new dependency set.
 - Producer snapshots fingerprint, preflight and publish the same bytes, use a dedicated D: temp path when configured, and clean up after copy/publish failures.
-- Docker Desktop is reachable, but registry pulls for the exact official Kafka 3.9.1 and Spark 3.5.5 images time out because the daemon has no HTTPS proxy. No isolated test containers were started. An external D: test Compose file was created and docker compose config --quiet passed.
+- A prior check reported Docker CLI access and successful validation of the isolated test Compose configuration, but registry pulls for the official Kafka 3.9.1 and Spark 3.5.5 images timed out. In the current read-only check, the Docker CLI could not connect to the Linux engine named pipe, so cached images and container runtime versions could not be inspected. No test containers were started. The external D: test Compose file remains outside the repository.
 - `uv lock --check` passes. `python -m streaming --help` starts without opening a broker connection.
 
 ### Acceptance checklist
@@ -73,20 +73,39 @@ The current producer rejects malformed or unsorted sources before creating a pub
 - [ ] Verify malformed Kafka messages do not terminate either live query.
 - [ ] Verify Kafka source metadata and configured offsets against Mohamed's broker.
 
-## Phase 03A - T08 independent reference rules (in progress; not accepted)
+## Phase 03A - T08 independent reference rules (committed; T08 not accepted)
 
 Official [issue #48](https://github.com/ED-DAMI/FraudGruard/issues/48) is OPEN. It requires boolean results and positive/negative tests for emptied-account, burst and per-type abnormal-amount rules. It depends on #43 and #47. Issue #43 is CLOSED, but its body requirements remain unchecked and no exploration report is present in this repository; #47 remains OPEN with runtime validation pending.
 
-Added pure-Python, synthetic-only reference implementations under big-data/streaming/rules with deterministic versioned results. This is independent preparation; it does not complete T08 or connect rules to the live Spark queries.
+Committed pure-Python, synthetic-only reference implementations under big-data/streaming/rules with deterministic versioned results. They do not complete T08 or connect rules to the live Spark queries.
 
 - Previous-balance semantics and inference availability remain unresolved; no balance was added to the Kafka contract. R01 accepts an explicit synthetic pre-transaction balance and returns unavailable when it is missing or invalid.
 - R02 uses provisional sender scope and integer PaySim step windows; late-event policy and config are explicit. The reference deduplicates IDs but keeps unbounded state. Spark watermark/state-store behavior and duplicate retention remain unverified.
 - PaySim step is simulated-hour resolution. The reference uses whole-step tumbling windows and does not invent sub-hour timestamps.
 - R03 threshold fixtures are labelled synthetic-only. There are no production threshold values. The reference tests cover positive/negative boolean decisions and explicit unavailable outcomes.
-- A future Spark implementation must deduplicate transaction IDs before counting and agree state retention with watermark delay; replay after state eviction may be counted again.
+- Phase 03B adapter code deduplicates transaction IDs before counting with bounded watermark state; replay after checkpoint loss or a new checkpoint may count again.
 - Rule results propose rule ID/version, availability, nullable boolean match, reason code and deterministic evidence. Confirm unavailable-result behavior against the issue boolean criterion before production use.
 
-## Phase 04 — T12 MLlib integration and scored persistence
+
+## Phase 03B - T08 Spark adapters and distributed burst state (in progress, unverified)
+
+Phase 03A was preserved as commit `d9b580861c1884fb814d6f592d1a3b4e57290a2f` and pushed normally; local and remote feature heads matched. The Phase 03A independent selection passed 120 tests before Phase 03B; after the Phase 03B validation fixes, the current independent selection passes 133 tests. The Spark 3.5.5 integration tests were collected but not executed.
+
+Issue #43 remains CLOSED with unchecked deliverables. Its comments are empty; the issue timeline contains no linked PR or commit; fetched branches and history contain no exploration report or relevant Walid commit. Production balance semantics and thresholds remain gated.
+
+Spark adapters implement exact Decimal R01/R03 expressions and a synthetic/approved configuration status gate. R02 is designed as watermark + bounded `dropDuplicatesWithinWatermark(id_transaction)` + sender-tumbling-window count in Append mode. The output is a finalized window aggregate with deterministic `window_id`, not a transaction-level decision. Unmapped transaction rows are separate unavailable results. DROP is the only supported Spark late policy in this implementation; per-record late-unavailable reporting needs a separate stage. Spark ID-only dedup suppresses repeats but does not detect conflicting sender/step payloads; this relies on the producer identity contract.
+
+Spark 3.5.5 integration tests are retained for local DataFrame behavior, reference agreement, duplicate handling, event-time boundaries, multiple micro-batches, watermark cleanup and same-checkpoint restart. They have not run. The installed local environment is PySpark 4.3.0; no large downloads were retried. This work is not T08 acceptance and is not connected to the T07 Kafka runner. No R01 balance, R03 production threshold or R02 production window/count/watermark configuration is approved.
+
+## Confirmed team runtime configuration (not runtime-verified)
+
+Mohamed confirmed Hadoop 3.4.1, Kafka 3.9.1, Spark 3.5.5, NumPy 1.24.4, MongoDB 7.0, PostgreSQL 17, Kafka topic `transactions` with three partitions, HDFS replication 1, the published host ports, and Spark worker allocation of two cores/2g. These values match the tracked `.env.example`; no `.env` was created or modified.
+
+Compose-internal addresses observed in the repository are Kafka `kafka:29092`, HDFS `namenode:9000`, Spark `spark-master:7077`, MongoDB `mongodb:27017`, and PostgreSQL `postgres:5432`. Host bindings are separate and remain configurable. No services were started and no service health or port availability was inferred from configuration. Before future startup, inspect every published port conflict, including the DataNode ports declared by Compose.
+
+The Spark 3.5.5/Scala 2.12 Kafka connector remains `org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.5`. Exact container Java/Python/Scala versions, NumPy compatibility with the image Python minor, and Spark Hadoop-client compatibility with HDFS 3.4.1 remain pending image inspection. The two-core/2g Spark allocation and three Kafka partitions bound the T08 test environment; watermark-bounded state and synthetic-load measurements are required before production tuning. HDFS replication 1 means one configured copy and no replica redundancy.
+
+## Phase 04 - T12 MLlib integration and scored persistence
 
 - Walid supplies a versioned Spark MLlib artifact, ordered feature manifest, preprocessing, label mapping and score semantics.
 - Validate forbidden-field exclusions before streaming inference.

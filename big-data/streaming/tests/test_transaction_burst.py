@@ -18,6 +18,10 @@ def event(transaction_id, step, sender="C100"):
     return BurstEvent(transaction_id, sender, step)
 
 
+def test_burst_reference_rejects_invalid_configuration_type():
+    with pytest.raises(ValueError, match="BurstRuleConfig"):
+        BurstReference(None)
+
 def test_sender_count_and_tumbling_window_boundary():
     rule = BurstReference(config())
     first = rule.process(event("tx-1", 1))

@@ -21,7 +21,8 @@ class AbnormalAmountConfig:
             raise ValueError("thresholds_by_type must be a mapping")
         normalized: dict[str, Decimal] = {}
         for transaction_type, threshold in thresholds_by_type.items():
-            if transaction_type not in SUPPORTED_TRANSACTION_TYPES:
+            if (not isinstance(transaction_type, str)
+                    or transaction_type not in SUPPORTED_TRANSACTION_TYPES):
                 raise ValueError(f"unsupported threshold transaction type: {transaction_type!r}")
             if (not isinstance(threshold, Decimal) or not threshold.is_finite()
                     or threshold < 0):
@@ -38,7 +39,8 @@ def evaluate_abnormal_amount(*, transaction_type: str, amount: Decimal,
     if not isinstance(config, AbnormalAmountConfig):
         return result(RULE_ID, RULE_VERSION, matched=None,
                       reason_code="missing_or_invalid_configuration")
-    if transaction_type not in SUPPORTED_TRANSACTION_TYPES:
+    if (not isinstance(transaction_type, str)
+            or transaction_type not in SUPPORTED_TRANSACTION_TYPES):
         return result(RULE_ID, RULE_VERSION, matched=None,
                       reason_code="unsupported_transaction_type",
                       evidence={"transaction_type": str(transaction_type)})
