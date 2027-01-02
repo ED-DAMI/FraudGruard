@@ -33,8 +33,9 @@ def create_spark_session(
         builder = builder.config("spark.local.dir", spark_local_dir)
     if ivy_cache:
         builder = builder.config("spark.jars.ivy", ivy_cache)
-    if master is not None:
-        builder = builder.master(master)
+    selected_master = master or os.environ.get("FRAUDGUARD_SPARK_MASTER")
+    if selected_master:
+        builder = builder.master(selected_master)
     if include_kafka:
         builder = builder.config("spark.jars.packages", KAFKA_CONNECTOR)
     return builder.getOrCreate()
